@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
-import { AddressOwner, connectionColumns, endpoint, scopeLabel, WindowsSettings } from '../components/shared'
+import { AddressOwner, connectionColumns, endpoint, scopeLabel, SystemSettings } from '../components/shared'
 import { Table, type Column } from '../components/Table'
 import { Button, Card, Checkbox, Dialog, Facts, Notice, Page, SearchBox, Section, Select, State } from '../components/ui'
 import { useActions } from '../lib/actions'
 import { api } from '../lib/api'
 import { ago, dateTime, plural } from '../lib/format'
 import { go, useQuery } from '../lib/hooks'
+import { SYSTEM, WINDOWS } from '../lib/platform'
 import { useApp } from '../lib/settings'
 import type { Connection } from '../lib/types'
 
@@ -50,7 +51,7 @@ function Detail({ c, contact, onClose }: { c: Connection; contact?: number; onCl
           {c.active && c.pid > 0 && <Button onClick={() => go('processes', { pid: String(c.pid) })}>Open process</Button>}
         </div>
       </Section>
-      {c.remoteAddr && (
+      {WINDOWS && c.remoteAddr && (
         <Section title="Block" note="An unfamiliar address is not a sign of an attack: most programs use many servers. You see the exact rule before anything changes.">
           <div className="flex flex-wrap gap-2">
             {program && <Button onClick={() => block(program)}>Block this address for {c.process}</Button>}
@@ -85,7 +86,7 @@ export function NetworkActivity() {
   const scopes = [...new Set((q.data ?? []).map((c) => c.scope))].sort()
   const online = (q.data ?? []).filter((c) => c.active && c.scope === 'internet')
   return (
-    <Page title="Network Activity" intro={q.data && `${plural(online.length, 'internet connection')} from ${plural(new Set(online.map((c) => c.appKey ?? c.process)).size, 'application')}. Sentinel sees who connects where, never the content.`} actions={<WindowsSettings page="network">Network settings</WindowsSettings>}>
+    <Page title="Network Activity" intro={q.data && `${plural(online.length, 'internet connection')} from ${plural(new Set(online.map((c) => c.appKey ?? c.process)).size, 'application')}. Sentinel sees who connects where, never the content.`} actions={<SystemSettings page="network">Network settings</SystemSettings>}>
       {!settings.monitorNetwork && (
         <Notice tone="warning" action={<Button onClick={() => go('settings', { section: 'monitoring' })}>Settings</Button>}>
           Network monitoring is turned off, so new connections are not recorded.
@@ -105,7 +106,7 @@ export function NetworkActivity() {
         <State query={q}>
           <Table label="Connections" columns={COLUMNS} rows={rows} rowKey={id} sort={{ key: 'process', desc: false }} onOpen={setOpen} openLabel={(c) => `${c.process} to ${c.remoteAddr ?? 'local port ' + c.localPort}`} empty={q.data?.length ? 'No connection matches these filters.' : 'No connections are open.'} />
         </State>
-        <p className="mt-3 text-xs text-muted">Very short connections can open and close between two checks and be missed. Windows does not report the amount of data per connection to applications without administrator rights.</p>
+        <p className="mt-3 text-xs text-muted">Very short connections can open and close between two checks and be missed. {WINDOWS ? 'Windows does not report the amount of data per connection to applications without administrator rights.' : `${SYSTEM} does not tell Sentinel which program connections of the system and of other accounts belong to.`}</p>
       </Card>
       {open && <Detail c={open} contact={contact.get(`${open.appKey}|${open.remoteAddr}`)} onClose={() => setOpen(undefined)} />}
     </Page>

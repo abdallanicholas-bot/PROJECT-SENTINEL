@@ -160,7 +160,7 @@ export interface Application {
   version: string | null
   installLocation: string | null
   installDate: string | null
-  source: 'desktop' | 'store' | 'tool' | 'observed'
+  source: 'desktop' | 'store' | 'tool' | 'observed' | 'package' | 'flatpak' | 'snap' | 'homebrew'
   executables: string[]
   startup: string[]
   services: string[]

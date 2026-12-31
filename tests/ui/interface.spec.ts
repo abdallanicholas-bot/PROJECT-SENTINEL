@@ -22,6 +22,32 @@ test.beforeEach(() => {
 })
 test.afterEach(() => expect(errors).toEqual([]))
 
+for (const [system, agent, offered] of [
+  ['Linux', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15', 0],
+  ['macOS', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)', 1],
+] as const)
+  test.describe(system, () => {
+    test.use({ userAgent: agent })
+    test('shows no control that Sentinel cannot offer there', async ({ page }) => {
+      await start(page)
+      for (const s of SECTIONS.filter((s) => s !== 'Firewall Management')) {
+        await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: s }).click()
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(s)
+        // The answers of the test backend name Windows in places. Everything the interface itself says must not.
+        await expect(page.getByRole('button', { name: /Windows|Explorer/ })).toHaveCount(0)
+      }
+      await expect(page.getByRole('link', { name: 'Firewall Management' })).toHaveCount(0)
+      await page.goto('/#/startup')
+      await expect(page.getByRole('button', { name: 'Login Items' })).toHaveCount(offered)
+      await expect(page.getByRole('tab', { name: 'Scheduled tasks' })).toHaveCount(0)
+      await page.getByRole('table', { name: 'Startup programs' }).locator('tbody tr').first().click()
+      await expect(page.getByRole('dialog').getByText(`Sentinel shows this on ${system}`)).toBeVisible()
+      await expect(page.getByRole('dialog').getByRole('button', { name: /at startup/ })).toHaveCount(0)
+      await page.goto('/#/reports')
+      await expect(page.getByLabel('Format').locator('option')).toHaveText(['HTML', 'JSON'])
+    })
+  })
+
 test('every section opens from the navigation', async ({ page }) => {
   await start(page)
   for (const s of SECTIONS) {

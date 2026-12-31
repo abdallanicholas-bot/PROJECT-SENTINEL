@@ -6,6 +6,7 @@ import { api } from '../lib/api'
 import { ago, count, dateTime, plural, words } from '../lib/format'
 import { go, useAction, useQuery } from '../lib/hooks'
 import { useApp } from '../lib/settings'
+import { WINDOWS } from '../lib/platform'
 import type { DataSource, SoftwareItem, TaskState, Vulnerabilities as Data, VulnMatch } from '../lib/types'
 
 const RANK = { critical: 4, high: 3, medium: 2, low: 1, info: 0 }
@@ -89,8 +90,7 @@ export function LookupNotice() {
   if (settings.onlineLookups) return null
   return (
     <Notice action={<ActionButton run={() => save({ onlineLookups: true })}>Turn on</ActionButton>}>
-      Online lookups are turned off, so updates and vulnerabilities cannot be checked. When you start a check, Sentinel sends product names and versions to the NIST vulnerability database, downloads the list of known attacks from CISA and
-      asks Windows Package Manager for updates. Nothing is sent on its own.
+      Online lookups are turned off, so updates and vulnerabilities cannot be checked. When you start a check, Sentinel sends product names and versions to the NIST vulnerability database{WINDOWS ? ', downloads the list of known attacks from CISA and asks Windows Package Manager for updates' : ' and downloads the list of known attacks from CISA'}. Nothing is sent on its own.
     </Notice>
   )
 }

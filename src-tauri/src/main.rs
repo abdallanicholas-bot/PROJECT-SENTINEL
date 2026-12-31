@@ -4,8 +4,8 @@
 mod desktop;
 
 use sentinel_core::{
-    actions::{win, ActionDef, ActionRecord, Consent, Preview},
-    collect::windows::WindowsProvider,
+    actions::{self, ActionDef, ActionRecord, Consent, Preview},
+    collect,
     db::{Change, EventQuery, Notification, ProcessPoint},
     engine::{Engine, SoftwareItem, TaskState},
     engines::{correlate::Investigation, risk, rules::Rule, selfupdate, vuln::NvdClient},
@@ -28,6 +28,8 @@ struct Shell {
     engine: std::result::Result<Arc<Engine>, String>,
     data_dir: PathBuf,
     reports_dir: PathBuf,
+    /// Whether a hidden window can be brought back from the tray.
+    tray: bool,
 }
 
 type S<'a> = State<'a, Shell>;
@@ -94,7 +96,7 @@ forward! {
     clear_notifications() -> () = |e| e.db.clear_notifications();
     clear_history() -> () = |e| e.clear_history();
     action_center() -> Value = |e| e.action_center();
-    action_definitions() -> &'static [ActionDef] = |e| Ok(e.action_definitions());
+    action_definitions() -> Vec<&'static ActionDef> = |e| Ok(e.action_definitions());
     action_history() -> Vec<ActionRecord> = |e| e.action_history();
     action_prepare(request: Value, finding: Option<String>) -> Preview = |e| e.action_prepare(request, finding);
     action_prepare_undo(id: String) -> Preview = |e| e.action_prepare_undo(&id);
@@ -207,7 +209,8 @@ fn setup(app: &mut tauri::App, test_dir: Option<PathBuf>) -> std::result::Result
     };
     let reports_dir = match &test_dir {
         Some(d) => d.join("reports"),
-        None => app.path().document_dir()?.join("Sentinel Reports"),
+        // Not every Linux desktop names a folder for documents.
+        None => app.path().document_dir().or_else(|_| app.path().home_dir().map(|h| h.join("Documents")))?.join("Sentinel Reports"),
     };
     std::fs::create_dir_all(&data_dir)?;
     log_panics(data_dir.clone());
@@ -220,13 +223,21 @@ fn setup(app: &mut tauri::App, test_dir: Option<PathBuf>) -> std::result::Result
         }
         let _ = handle.emit(name, v);
     });
-    let engine = WindowsProvider::new().and_then(|p| Engine::new(&data_dir, Arc::new(p), Box::new(NvdClient::default()), KnownDirs::from_env(), emit)).map_err(|e| e.to_string());
+    let engine = collect::native().and_then(|p| Engine::new(&data_dir, p, Box::new(NvdClient::default()), KnownDirs::from_env(), emit)).map_err(|e| e.to_string());
     if let Ok(e) = &engine {
-        e.use_host(Arc::new(win::WindowsHost));
+        e.use_host(actions::native_host());
         e.start();
     }
-    app.manage(Shell { engine, data_dir, reports_dir });
+    let tray = tray(app);
+    app.manage(Shell { engine, data_dir, reports_dir, tray: tray.is_ok() });
+    // Some Linux systems have no library for tray icons. Sentinel works without one, except for hiding its window there.
+    if cfg!(windows) {
+        tray?;
+    }
+    Ok(())
+}
 
+fn tray(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let open = MenuItem::with_id(app, "open", "Open Project Sentinel", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let mut tray = TrayIconBuilder::new()
@@ -246,15 +257,25 @@ fn setup(app: &mut tauri::App, test_dir: Option<PathBuf>) -> std::result::Result
     if let Some(i) = app.default_window_icon() {
         tray = tray.icon(i.clone());
     }
-    tray.build(app)?;
+    // The library is loaded only now, and its absence is a panic.
+    let hook = std::panic::take_hook();
+    if cfg!(target_os = "linux") {
+        std::panic::set_hook(Box::new(|_| {}));
+    }
+    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tray.build(app)));
+    std::panic::set_hook(hook);
+    built.map_err(|_| "there is no library for tray icons")??;
     Ok(())
 }
 
 fn main() {
     // The short-lived copy that Windows starts with administrator rights for one operation. It opens no window and no database.
-    let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some(win::ELEVATED_ARG) {
-        std::process::exit(win::elevated_main(args.next().as_deref()));
+    #[cfg(windows)]
+    {
+        let mut args = std::env::args().skip(1);
+        if args.next().as_deref() == Some(actions::win::ELEVATED_ARG) {
+            std::process::exit(actions::win::elevated_main(args.next().as_deref()));
+        }
     }
     // Tests run against their own data folder, next to a normal installation.
     let test_dir = std::env::var_os("SENTINEL_DATA_DIR").map(PathBuf::from);
@@ -267,7 +288,8 @@ fn main() {
         .setup(move |app| setup(app, test_dir))
         .on_window_event(|w, e| {
             if let WindowEvent::CloseRequested { api, .. } = e {
-                if w.state::<Shell>().engine().is_ok_and(|e| e.settings().close_to_tray) {
+                let shell = w.state::<Shell>();
+                if shell.tray && shell.engine().is_ok_and(|e| e.settings().close_to_tray) {
                     api.prevent_close();
                     let _ = w.hide();
                 }
@@ -354,6 +376,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Project Sentinel could not start");
     app.run(|app, e| {
+        // A click on the icon in the Dock brings a hidden window back.
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = e {
+            show(app);
+        }
         if let RunEvent::Exit = e {
             if let Some(Ok(engine)) = app.try_state::<Shell>().map(|s| s.engine.clone()) {
                 engine.shutdown();

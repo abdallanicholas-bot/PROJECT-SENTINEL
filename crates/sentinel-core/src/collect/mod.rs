@@ -1,18 +1,40 @@
-//! System Collector: everything Sentinel reads from Windows goes through [`SystemProvider`].
-//! The real implementation is [`windows::WindowsProvider`]; tests use [`mock::MockProvider`].
+//! System Collector: everything Sentinel reads from the operating system goes through [`SystemProvider`].
+//! [`native`] gives the real implementation for this system; tests use [`mock::MockProvider`].
 pub mod inventory;
 pub mod mock;
 pub mod net;
-pub mod sigs;
 pub mod startup;
-pub mod sys;
 pub mod system;
+#[cfg(unix)]
+pub mod unix;
+#[cfg(windows)]
 pub mod win;
+#[cfg(windows)]
+pub mod win_inventory;
+#[cfg(windows)]
+pub mod win_net;
+#[cfg(windows)]
+pub mod win_sigs;
+#[cfg(windows)]
+pub mod win_startup;
+#[cfg(windows)]
+pub mod win_sys;
+#[cfg(windows)]
+pub mod win_system;
+#[cfg(windows)]
 pub mod windows;
 
 use crate::{error::Result, model::*};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+/// The provider for the system that this program was built for.
+pub fn native() -> Result<std::sync::Arc<dyn SystemProvider>> {
+    #[cfg(windows)]
+    return Ok(std::sync::Arc::new(windows::WindowsProvider::new()?));
+    #[cfg(unix)]
+    return Ok(std::sync::Arc::new(unix::UnixProvider::new()?));
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

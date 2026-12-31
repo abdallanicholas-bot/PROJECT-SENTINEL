@@ -23,7 +23,7 @@ pub enum Error {
     /// The user said no when Windows asked for administrator rights.
     #[error("you did not give administrator permission, so nothing was changed")]
     Declined,
-    #[error("Windows did not allow this: {0}")]
+    #[error("{name} did not allow this: {0}", name = crate::platform::NAME)]
     Denied(String),
     #[error("not found: {0}")]
     NotFound(String),

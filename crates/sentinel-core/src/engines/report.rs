@@ -5,10 +5,11 @@ use crate::{
     model::*,
 };
 use serde::Serialize;
+use std::{fmt::Write, path::Path};
+#[cfg(windows)]
 use std::{
-    fmt::Write,
     os::windows::process::CommandExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -94,8 +95,10 @@ pub fn html(r: &Report) -> String {
     let s = &r.specs;
     let _ = write!(
         h,
-        "<h2>System</h2><table><tr><td>Windows</td><td>{} (build {})</td></tr><tr><td>Processor</td><td>{}, {} cores, {} threads</td></tr><tr><td>Memory</td><td>{}</td></tr></table>",
+        "<h2>System</h2><table><tr><td>{}</td><td>{} ({} {})</td></tr><tr><td>Processor</td><td>{}, {} cores, {} threads</td></tr><tr><td>Memory</td><td>{}</td></tr></table>",
+        crate::platform::NAME,
         e(&s.os),
+        if cfg!(windows) { "build" } else { "kernel" },
         e(&s.os_build),
         e(&s.cpu_model),
         s.physical_cores,
@@ -169,12 +172,19 @@ pub fn html(r: &Report) -> String {
     h
 }
 
+#[cfg(windows)]
 fn edge() -> Option<PathBuf> {
     ["ProgramFiles(x86)", "ProgramFiles"].iter().filter_map(std::env::var_os).map(|d| PathBuf::from(d).join(r"Microsoft\Edge\Application\msedge.exe")).find(|p| p.is_file())
 }
 
+#[cfg(unix)]
+pub fn pdf(_: &Path, _: &Path, _: &Path) -> Result<()> {
+    Err(Error::Unavailable("PDF export", "it needs Microsoft Edge on Windows. Export HTML, open it and print it to PDF.".into()))
+}
+
 /// Prints an HTML file that Sentinel wrote to PDF, using the Edge that comes with Windows.
 /// `work_dir` is an existing private folder that Edge may use for its temporary profile.
+#[cfg(windows)]
 pub fn pdf(html_file: &Path, out: &Path, work_dir: &Path) -> Result<()> {
     let edge = edge().ok_or_else(|| Error::Unavailable("PDF export", "Microsoft Edge was not found. Export HTML and print it instead.".into()))?;
     let url = format!("file:///{}", html_file.to_string_lossy().replace('%', "%25").replace('\\', "/").replace(' ', "%20").replace('#', "%23").replace('?', "%3F"));
@@ -243,6 +253,7 @@ mod tests {
         assert_eq!((s.average, s.peak), (20.0, 30.0));
     }
 
+    #[cfg(windows)]
     #[test]
     fn pdf_is_produced_by_edge() {
         if edge().is_none() {

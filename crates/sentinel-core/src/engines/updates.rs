@@ -1,16 +1,20 @@
 //! Available updates, as reported by the Windows Package Manager (winget).
 //! Reading the list changes nothing. Installing an update is an action that the user confirms, see [`crate::actions`].
 use super::version;
+#[cfg(windows)]
+use crate::collect::win::env_dir;
 use crate::{
-    collect::win::env_dir,
     error::{Error, Result},
     model::*,
+    platform::PACKAGES,
 };
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
+#[cfg(windows)]
 use std::{
     os::windows::process::CommandExt,
     process::{Command, Stdio},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -68,6 +72,12 @@ pub fn parse(text: &str) -> Vec<UpdateInfo> {
 /// Links updates to installed applications. winget may shorten long names with an ellipsis.
 pub fn link(updates: &mut [UpdateInfo], apps: &[Application]) {
     for u in updates {
+        // Packages of Linux and Homebrew have a name that the inventory uses too.
+        let package = |a: &&Application| ["pkg", "brew"].iter().any(|k| a.key.strip_prefix(&format!("{k}:{}", u.id)).is_some_and(|r| r.is_empty() || r.starts_with([':', '@'])));
+        if let Some(a) = apps.iter().find(package) {
+            u.app_key = Some(a.key.clone());
+            continue;
+        }
         let n = u.name.to_lowercase();
         let cut = n.strip_suffix('…').map(|s| s.trim_end().to_string());
         let same_name = |a: &&Application| {
@@ -79,12 +89,14 @@ pub fn link(updates: &mut [UpdateInfo], apps: &[Application]) {
     }
 }
 
+#[cfg(windows)]
 pub fn winget_path() -> Option<std::path::PathBuf> {
     // The fixed per-user alias location: PATH is not searched, so nothing can stand in for it.
     env_dir("LOCALAPPDATA").map(|d| d.join(r"Microsoft\WindowsApps\winget.exe")).filter(|p| std::fs::symlink_metadata(p).is_ok())
 }
 
 /// Runs winget with separate arguments and returns its exit code and output.
+#[cfg(windows)]
 pub fn run(args: &[&str], limit: Duration) -> Result<(Option<i32>, String)> {
     let exe = winget_path().ok_or_else(|| Error::Unavailable("Windows Package Manager", "winget is not installed. It is part of App Installer in the Microsoft Store.".into()))?;
     let mut child = Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn()?;
@@ -110,6 +122,64 @@ pub fn run(args: &[&str], limit: Duration) -> Result<(Option<i32>, String)> {
     Ok((status.code(), text))
 }
 
+/// `apt list --upgradable`: `name/source version arch [upgradable from: version]`.
+#[cfg(any(unix, test))]
+fn parse_apt(text: &str) -> Vec<UpdateInfo> {
+    text.lines()
+        .filter_map(|l| {
+            let (name, rest) = l.split_once('/')?;
+            let available = rest.split_whitespace().nth(1)?;
+            let installed = rest.split_once("[upgradable from: ")?.1.trim_end_matches(']');
+            Some(UpdateInfo { name: name.into(), id: name.into(), installed: installed.into(), available: available.into(), app_key: None, certain: true })
+        })
+        .collect()
+}
+
+/// `brew outdated --json=v2`
+#[cfg(any(unix, test))]
+fn parse_brew(text: &str) -> Result<Vec<UpdateInfo>> {
+    let v: serde_json::Value = serde_json::from_str(text)?;
+    let all = ["formulae", "casks"].iter().flat_map(|k| v[k].as_array().cloned().unwrap_or_default());
+    Ok(all
+        .filter_map(|p| {
+            let name = p["name"].as_str()?.to_string();
+            let installed = p["installed_versions"].as_array().and_then(|v| v.last()).or(Some(&p["installed_versions"])).and_then(|v| v.as_str())?;
+            Some(UpdateInfo { id: name.clone(), name, installed: installed.into(), available: p["current_version"].as_str()?.into(), app_key: None, certain: true })
+        })
+        .collect())
+}
+
+/// Reads the list that the package manager already has. It downloads nothing and changes nothing.
+#[cfg(unix)]
+pub fn check() -> Result<Vec<UpdateInfo>> {
+    use crate::collect::unix::{find_tool, tool};
+    let limit = Duration::from_secs(120);
+    let failed = |name: &str, code: Option<i32>| Error::Unavailable(PACKAGES, format!("{name} ended with code {}", code.map_or("unknown".into(), |c| c.to_string())));
+    if find_tool("brew").is_some() {
+        return match tool("brew", &["outdated", "--json=v2"], limit)? {
+            // Code 1 means that something is outdated.
+            (Some(0 | 1), t) => parse_brew(&t),
+            (code, _) => Err(failed("brew", code)),
+        };
+    }
+    if find_tool("apt").is_some() {
+        return match tool("apt", &["list", "--upgradable"], limit)? {
+            (Some(0), t) => Ok(parse_apt(&t)),
+            (code, _) => Err(failed("apt", code)),
+        };
+    }
+    Err(Error::Unavailable(
+        PACKAGES,
+        if cfg!(target_os = "macos") {
+            "Homebrew is not installed. The App Store and the programs themselves show their own updates."
+        } else {
+            "Sentinel can read updates only from apt and Homebrew. Use the update tool of your distribution."
+        }
+        .into(),
+    ))
+}
+
+#[cfg(windows)]
 pub fn check() -> Result<Vec<UpdateInfo>> {
     let (code, text) = run(&["upgrade", "--include-unknown", "--disable-interactivity", "--source", "winget"], Duration::from_secs(120))?;
     let v = parse(&text);
@@ -125,7 +195,7 @@ pub fn check() -> Result<Vec<UpdateInfo>> {
 pub fn finding(app: &Application, u: &UpdateInfo) -> Finding {
     Finding::new(format!("update:{}", app.key), Module::Software, "outdated", format!("An update is available for {}", app.name))
         .explain(format!("Version {} is installed and {} is available.", u.installed, u.available), "Updates often fix security problems and errors. Nothing is installed until you choose to.")
-        .evidence(vec![format!("Windows Package Manager lists {} {}", u.id, u.available)])
+        .evidence(vec![format!("{PACKAGES} lists {} {}", u.id, u.available)])
         .rate(Severity::Low, if u.certain { Confidence::High } else { Confidence::Low }, Basis::Observed, 0.6)
         .steps(&[
             "Review and install the update here, update from inside the application, or use the vendor's website.",
@@ -137,6 +207,22 @@ pub fn finding(app: &Application, u: &UpdateInfo) -> Finding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_of_other_package_managers_are_understood() {
+        let apt = parse_apt("Listing... Done\nfirefox/stable-security 140.1-1 amd64 [upgradable from: 139.0-1]\nbroken line\n");
+        assert_eq!(apt.iter().map(|u| (u.id.as_str(), u.installed.as_str(), u.available.as_str())).collect::<Vec<_>>(), [("firefox", "139.0-1", "140.1-1")]);
+        let brew = parse_brew(
+            r#"{"formulae":[{"name":"git","installed_versions":["2.1","2.2"],"current_version":"2.3"}],"casks":[{"name":"vlc","installed_versions":"3.0","current_version":"3.1"},{"name":"odd"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(brew.iter().map(|u| (u.id.as_str(), u.installed.as_str(), u.available.as_str())).collect::<Vec<_>>(), [("git", "2.2", "2.3"), ("vlc", "3.0", "3.1")]);
+        assert!(parse_brew("no json").is_err());
+        let app = |key: &str| Application { key: key.into(), name: "x".into(), ..Default::default() };
+        let mut u = apt;
+        link(&mut u, &[app("pkg:firefox-esr"), app("pkg:firefox")]);
+        assert_eq!(u[0].app_key.as_deref(), Some("pkg:firefox"));
+    }
 
     const OUT: &str = "\r   - \r\r\nName                    Id                  Version       Available  Source\r\r\n-----------------------------------------------------------------------------\r\r\nRoblox Player for Nick  Roblox.Roblox       Unknown       0.747      winget\r\r\nSABnzbd 5.1.3           SABnzbdTeam.SABnzbd 5.1.3         5.2.0      winget\r\r\nUbisoft Connect         Ubisoft.Connect     < 175.4       175.4      winget\r\r\nVery long application … Foo.Long            1.0           1.1        winget\r\r\n22 upgrades available.\r\n";
 

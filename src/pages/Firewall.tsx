@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { WindowsSettings } from '../components/shared'
+import { SystemSettings } from '../components/shared'
 import { Table, type Column } from '../components/Table'
 import { Button, Card, Dialog, Facts, Notice, Page, SearchBox, Select, State, Tag } from '../components/ui'
 import { useActions } from '../lib/actions'
@@ -105,7 +105,7 @@ export function Firewall() {
       intro="Sentinel uses Windows Firewall. It adds only rules that you confirm and never turns the firewall off."
       actions={
         <>
-          <WindowsSettings page="firewall">Firewall settings in Windows</WindowsSettings>
+          <SystemSettings page="firewall">Firewall settings in Windows</SystemSettings>
           <Button kind="primary" onClick={() => setCreating(true)}>
             Block a program or address
           </Button>

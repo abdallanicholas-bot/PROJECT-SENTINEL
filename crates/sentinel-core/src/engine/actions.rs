@@ -3,7 +3,10 @@
 //! The interface only ever names an action and what it applies to. Whether it is allowed, how risky it is and which
 //! confirmation it needs is decided here, once for the preview and again right before the change.
 use super::*;
-use crate::actions::{host::*, *};
+use crate::{
+    actions::{host::*, *},
+    platform::NAME,
+};
 
 const PREVIEW_VALID_MS: i64 = 5 * 60_000;
 const MAX_PREVIEWS: usize = 20;
@@ -115,8 +118,8 @@ impl Engine {
         Ok(())
     }
 
-    pub fn action_definitions(&self) -> &'static [ActionDef] {
-        ACTIONS
+    pub fn action_definitions(&self) -> Vec<&'static ActionDef> {
+        ACTIONS.iter().filter(|a| supported(a.id)).collect()
     }
 
     pub fn action_history(&self) -> Result<Vec<ActionRecord>> {
@@ -408,6 +411,7 @@ impl Engine {
     }
 
     fn plan_request(&self, r: &Request, rule: Option<NewRule>) -> Result<Plan> {
+        definition(r.id())?;
         match r {
             Request::ProcessClose { pid, start_time } => self.plan_process(*pid, *start_time, true),
             Request::ProcessTerminate { pid, start_time } => self.plan_process(*pid, *start_time, false),
@@ -520,18 +524,27 @@ impl Engine {
         if g.refused.is_none() && close && f.windows == 0 {
             g.refused = Some("This program has no window, so there is nothing to ask. You can end the process instead.".into());
         }
-        g.warnings.insert(0, if close { "The program may ask you to save your work first.".into() } else { "Unsaved work in this program is lost.".into() });
+        g.warnings.insert(
+            0,
+            if close && cfg!(windows) {
+                "The program may ask you to save your work first.".into()
+            } else if close {
+                "Save your work first. Some programs close without asking.".into()
+            } else {
+                "Unsaved work in this program is lost.".into()
+            },
+        );
         Ok(Plan {
             title: format!("{} {}", if close { "Close" } else { "End" }, p.name),
             target: format!("{} (PID {pid})", p.name),
             outcome: if close {
                 "The program is asked to close. If it does not within ten seconds, it keeps running and Sentinel tells you.".into()
             } else {
-                "Windows stops the process at once.".into()
+                format!("{NAME} stops the process at once.")
             },
             facts: vec![
                 fact("Program", p.app_name.clone()),
-                fact("Location", f.exe.unwrap_or_else(|| "Hidden by Windows".into())),
+                fact("Location", f.exe.unwrap_or_else(|| format!("Hidden by {NAME}"))),
                 fact("Publisher", sig.filter(|s| s.status == "valid").and_then(|s| s.signer).unwrap_or_else(|| "Not verified".into())),
                 fact("Memory", size(p.mem)),
             ],
@@ -704,7 +717,7 @@ impl Engine {
             }
         }
         let ip = address.map(check_address).transpose()?;
-        let file = program.map(|p| p.rsplit('\\').next().unwrap_or(p).to_string());
+        let file = program.map(|p| crate::platform::file_name(p).to_string());
         let what = match (&file, address) {
             (Some(f), Some(a)) => format!("{f} to {a}"),
             (Some(f), None) => f.clone(),
@@ -871,11 +884,15 @@ impl Engine {
                 while self.is_running(*pid, *start_time)? && Instant::now() < until {
                     std::thread::sleep(Duration::from_millis(200));
                 }
-                format!("{n} window{} asked to close.", if n == 1 { " was" } else { "s were" })
+                if cfg!(windows) {
+                    format!("{n} window{} asked to close.", if n == 1 { " was" } else { "s were" })
+                } else {
+                    "The program was asked to end.".into()
+                }
             }
             Request::ProcessTerminate { pid, start_time } => {
                 h.terminate(*pid, *start_time)?;
-                "Windows was told to end the process.".into()
+                format!("{NAME} was told to end the process.")
             }
             Request::StartupSet { location, name, command, enabled } => {
                 let (e, key) = self.startup_entry(location, name, command)?;

@@ -1,5 +1,5 @@
 //! The real provider, delegating to the Windows collectors.
-use super::*;
+use super::{win_sigs as sigs, win_sys as sys, *};
 use sysinfo::{Disks, System};
 use winreg::{enums::*, RegKey};
 

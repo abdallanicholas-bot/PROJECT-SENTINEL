@@ -82,7 +82,77 @@ fn subdirs(p: &Path) -> Vec<PathBuf> {
     fs::read_dir(p).into_iter().flatten().flatten().filter(|e| e.metadata().is_ok_and(|m| m.is_dir() && !is_link(&m))).map(|e| e.path()).collect()
 }
 
+/// The Chromium cache folders inside each profile of a browser.
+fn chromium(out: &mut Vec<Rule>, base: &Path, app: &str, folders: &[&str], processes: &[&str]) {
+    for p in subdirs(base) {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if name != "Default" && !name.starts_with("Profile ") {
+            continue;
+        }
+        for c in folders {
+            let id = format!("{}:{name}:{c}", processes[0]);
+            out.push(Rule { processes: processes.iter().map(|p| p.to_string()).collect(), ..rule(id, app, "cache", format!("{app} {} ({name})", c.to_lowercase()), p.join(c)) });
+        }
+    }
+}
+
+/// Linux and macOS keep the same caches in other places. Nothing outside the folders of the user is ever listed.
+#[cfg(unix)]
+pub fn rules(d: &KnownDirs, s: &Settings) -> Vec<Rule> {
+    let mac = cfg!(target_os = "macos");
+    let pick = |linux: &'static str, macos: &'static str| if mac { macos } else { linux };
+    let mut out = vec![];
+    for (app, dir, processes) in [
+        ("Google Chrome", pick("google-chrome", "Google/Chrome"), &["chrome", "Google Chrome"][..]),
+        ("Microsoft Edge", pick("microsoft-edge", "Microsoft Edge"), &["msedge", "Microsoft Edge"]),
+        ("Brave", "BraveSoftware/Brave-Browser", &["brave", "Brave Browser"]),
+        ("Vivaldi", pick("vivaldi", "Vivaldi"), &["vivaldi-bin", "vivaldi"]),
+        ("Chromium", pick("chromium", "Chromium"), &["chromium", "chromium-browser"]),
+    ] {
+        chromium(&mut out, &d.local.join(dir), app, &["Cache", "Code Cache"], processes);
+        // Graphics data stays in the profile itself.
+        chromium(&mut out, &d.roaming.join(dir), app, &["GPUCache"], processes);
+    }
+    for p in subdirs(&d.local.join(pick("mozilla/firefox", "Firefox/Profiles"))) {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        out.push(Rule { processes: vec!["firefox".into(), "firefox-bin".into()], ..rule(format!("firefox:{name}"), "Mozilla Firefox", "cache", "Mozilla Firefox cache".into(), p.join("cache2")) });
+    }
+    for (app, dir, processes) in [
+        ("Discord", "discord", &["Discord"][..]),
+        ("Slack", "Slack", &["slack"]),
+        ("Visual Studio Code", "Code", &["code", "Electron", "Code Helper"]),
+        ("Postman", "Postman", &["postman"]),
+        ("Notion", "Notion", &["notion"]),
+        ("Obsidian", "obsidian", &["obsidian"]),
+        ("GitHub Desktop", "GitHub Desktop", &["GitHub Desktop"]),
+    ] {
+        for c in ["Cache", "Code Cache", "GPUCache"] {
+            let id = format!("{}:{c}", processes[0].to_lowercase());
+            out.push(Rule { processes: processes.iter().map(|p| p.to_string()).collect(), ..rule(id, app, "cache", format!("{app} {}", c.to_lowercase()), d.roaming.join(dir).join(c)) });
+        }
+    }
+    for (id, app, dir) in [("vscode-logs", "Visual Studio Code", "Code/logs"), ("discord-logs", "Discord", "discord/logs"), ("slack-logs", "Slack", "Slack/logs")] {
+        out.push(Rule { min_age_days: s.log_min_age_days, extensions: vec!["log".into(), "old".into()], ..rule(id.into(), app, "log", format!("Old {app} logs"), d.roaming.join(dir)) });
+    }
+    for (id, app, dir, processes) in [
+        ("pip-http", "pip (Python)", "pip/http-v2", &["python3", "pip", "pip3"][..]),
+        ("pip-http-old", "pip (Python)", "pip/http", &["python3", "pip", "pip3"]),
+        ("yarn", "Yarn", pick("yarn/v6", "Yarn/v6"), &["node"]),
+        ("homebrew", "Homebrew", "Homebrew/downloads", &["brew", "ruby"]),
+    ] {
+        out.push(Rule { processes: processes.iter().map(|p| p.to_string()).collect(), ..rule(id.into(), app, "package_cache", format!("{app} download cache"), d.local.join(dir)) });
+    }
+    if !mac {
+        for size in ["normal", "large", "x-large", "xx-large", "fail"] {
+            out.push(rule(format!("thumbnails:{size}"), "File manager", "cache", format!("Preview pictures ({size})"), d.local.join("thumbnails").join(size)));
+        }
+    }
+    out.retain(|r| r.root.is_dir() && safety::check_root(&r.root, d).is_ok());
+    out
+}
+
 /// Every rule whose folder exists and passes the root safety check.
+#[cfg(windows)]
 pub fn rules(d: &KnownDirs, s: &Settings) -> Vec<Rule> {
     let mut out = vec![Rule {
         min_age_days: s.temp_min_age_days,
@@ -103,16 +173,7 @@ pub fn rules(d: &KnownDirs, s: &Settings) -> Vec<Rule> {
         ("Brave", r"BraveSoftware\Brave-Browser\User Data", "brave.exe"),
         ("Vivaldi", r"Vivaldi\User Data", "vivaldi.exe"),
     ] {
-        let base = d.local.join(dir);
-        for p in subdirs(&base) {
-            let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            if name != "Default" && !name.starts_with("Profile ") {
-                continue;
-            }
-            for c in ["Cache", "Code Cache", "GPUCache"] {
-                out.push(Rule { processes: vec![exe.into()], ..rule(format!("{exe}:{name}:{c}"), app, "cache", format!("{app} {} ({name})", c.to_lowercase()), p.join(c)) });
-            }
-        }
+        chromium(&mut out, &d.local.join(dir), app, &["Cache", "Code Cache", "GPUCache"], &[exe]);
     }
     for p in subdirs(&d.local.join(r"Mozilla\Firefox\Profiles")) {
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -222,16 +283,19 @@ pub fn candidates(d: &KnownDirs, s: &Settings, running: &[String]) -> Vec<Candid
 mod tests {
     use super::{super::safety::tests::*, *};
 
+    #[cfg(windows)]
     fn age(p: &Path, days: i64) {
         let t = SystemTime::now() - Duration::from_secs(days as u64 * 86_400);
         fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
     }
 
+    #[cfg(windows)]
     /// Creation dates cannot be set portably, so "now" is moved forward instead.
     fn later(days: u64) -> SystemTime {
         SystemTime::now() + Duration::from_secs(days * 86_400)
     }
 
+    #[cfg(windows)]
     #[test]
     fn only_old_ordinary_temporary_files_are_listed() {
         let (_t, d) = sandbox();
@@ -249,6 +313,27 @@ mod tests {
         assert!(entries(&r, &d, SystemTime::now()).0.is_empty());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn caches_of_this_system_are_recognised_but_profile_data_is_not() {
+        let (_t, d) = sandbox();
+        let dir = if cfg!(target_os = "macos") { "Google/Chrome/Default" } else { "google-chrome/Default" };
+        file(&d.local.join(dir).join("Cache/Cache_Data/f_1"), 10);
+        file(&d.roaming.join(dir).join("Login Data"), 10);
+        file(&d.roaming.join(dir).join("Bookmarks"), 10);
+        file(&d.local.join("pip/http-v2/a/b"), 20);
+        file(&d.local.join("unknown-tool/data"), 30);
+        file(&d.roaming.join("Code/logs/new.log"), 40);
+        let c = candidates(&d, &Settings::default(), &["chrome".into()]);
+        assert_eq!(
+            c.iter().map(|c| (c.rule.app.as_str(), c.size, c.blocked_by.is_some())).collect::<Vec<_>>(),
+            [("pip (Python)", 20, false), ("Google Chrome", 10, true)],
+            "new logs and unknown folders stay"
+        );
+        assert!(!rules(&d, &Settings::default()).iter().any(|r| r.category == "temporary"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn browser_caches_are_recognised_but_profile_data_is_not() {
         let (_t, d) = sandbox();
@@ -265,9 +350,9 @@ mod tests {
     #[test]
     fn a_cache_folder_replaced_by_a_junction_is_ignored() {
         let (_t, d) = sandbox();
-        file(&d.profile.join(r"Documents\precious"), 10);
+        file(&d.profile.join(rel(r"Documents\precious")), 10);
         fs::create_dir_all(d.roaming.join("discord")).unwrap();
-        junction(&d.roaming.join(r"discord\Cache"), &d.profile.join("Documents"));
+        junction(&d.roaming.join(rel(r"discord\Cache")), &d.profile.join("Documents"));
         assert!(!rules(&d, &Settings::default()).iter().any(|r| r.app == "Discord"));
     }
 

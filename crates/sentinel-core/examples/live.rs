@@ -1,16 +1,16 @@
 //! Runs the real collectors on this computer for a while and prints what the interface would receive, as JSON.
 //! It reads only: no cleanup, no network lookups, and its database goes to the folder given as the first argument.
 //! cargo run -p sentinel-core --example live -- <empty folder> [seconds]
-use sentinel_core::{collect::windows::WindowsProvider, db::EventQuery, engine::Engine, engines::vuln::NvdClient, model::now_ms, storage::safety::KnownDirs};
+use sentinel_core::{collect, db::EventQuery, engine::Engine, engines::vuln::NvdClient, model::now_ms, storage::safety::KnownDirs};
 use serde_json::json;
-use std::{path::Path, sync::Arc, thread::sleep, time::Duration};
+use std::{path::Path, thread::sleep, time::Duration};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let dir = args.next().ok_or("give an empty folder for the database")?;
     let seconds = args.next().map_or(Ok(40), |s| s.parse())?;
     std::fs::create_dir_all(&dir)?;
-    let e = Engine::new(Path::new(&dir), Arc::new(WindowsProvider::new()?), Box::new(NvdClient::default()), KnownDirs::from_env(), Box::new(|_, _| {}))?;
+    let e = Engine::new(Path::new(&dir), collect::native()?, Box::new(NvdClient::default()), KnownDirs::from_env(), Box::new(|_, _| {}))?;
     e.start();
     sleep(Duration::from_secs(seconds));
     let app = e.applications()?.iter().max_by_key(|a| a["mem"].as_u64()).and_then(|a| a["key"].as_str().map(String::from)).unwrap_or_default();

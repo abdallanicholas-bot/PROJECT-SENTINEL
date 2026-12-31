@@ -28,6 +28,7 @@ import { UpdateBanner } from './components/SentinelUpdate'
 import { Button, Notice } from './components/ui'
 import { api, errorText, hasBackend } from './lib/api'
 import { go, useQuery, useRoute } from './lib/hooks'
+import { SYSTEM, WINDOWS } from './lib/platform'
 import { AppContext } from './lib/settings'
 import type { Settings } from './lib/types'
 import { ActionCenter } from './pages/ActionCenter'
@@ -47,7 +48,8 @@ import { Startup } from './pages/Startup'
 import { Storage } from './pages/Storage'
 import { Vulnerabilities } from './pages/Vulnerabilities'
 
-export const PAGES: { id: string; label: string; icon: LucideIcon; group?: string; page: ComponentType<{ params: URLSearchParams }> }[] = [
+type Section = { id: string; label: string; icon: LucideIcon; group?: string; page: ComponentType<{ params: URLSearchParams }> }
+const ALL: Section[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, page: Overview },
   { id: 'actions', label: 'Action Center', icon: ListTodo, page: ActionCenter },
   { id: 'performance', label: 'Performance', icon: Gauge, group: 'Monitor', page: Performance },
@@ -65,6 +67,7 @@ export const PAGES: { id: string; label: string; icon: LucideIcon; group?: strin
   { id: 'reports', label: 'Reports', icon: FileText, page: Reports },
   { id: 'settings', label: 'Settings', icon: Cog, page: SettingsPage },
 ]
+export const PAGES = ALL.filter((p) => WINDOWS || p.id !== 'firewall')
 
 class PageBoundary extends Component<{ children: ReactNode }, { error?: string }> {
   state: { error?: string } = {}
@@ -112,8 +115,8 @@ const Message = ({ title, children }: { title: string; children: ReactNode }) =>
 export function App() {
   if (!hasBackend())
     return (
-      <Message title="Open Project Sentinel from the Start menu">
-        <p>This page is the interface of the desktop application. A web browser cannot read what Windows is doing, so there is nothing to show here.</p>
+      <Message title={`Open Project Sentinel from the ${WINDOWS ? 'Start menu' : SYSTEM === 'macOS' ? 'Applications folder' : 'application menu'}`}>
+        <p>This page is the interface of the desktop application. A web browser cannot read what {SYSTEM} is doing, so there is nothing to show here.</p>
       </Message>
     )
   return <Shell />

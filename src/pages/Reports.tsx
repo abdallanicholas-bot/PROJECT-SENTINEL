@@ -3,6 +3,7 @@ import { Reveal } from '../components/shared'
 import { Button, Card, Notice, Page, Select } from '../components/ui'
 import { api } from '../lib/api'
 import { useAction } from '../lib/hooks'
+import { WINDOWS } from '../lib/platform'
 import { useApp } from '../lib/settings'
 
 type Format = 'html' | 'pdf' | 'json'
@@ -39,7 +40,7 @@ export function Reports() {
             onChange={setFormat}
             options={[
               ['html', 'HTML'],
-              ['pdf', 'PDF'],
+              ...(WINDOWS ? [['pdf', 'PDF'] as const] : []),
               ['json', 'JSON'],
             ]}
           />

@@ -145,7 +145,10 @@ impl Engine {
     pub fn new(data_dir: &Path, provider: Arc<dyn SystemProvider>, nvd: Box<dyn vuln::NvdSource>, dirs: Option<KnownDirs>, emit: Emit) -> Result<Arc<Self>> {
         let mut folders = vec![data_dir.to_path_buf()];
         // Where reports go, and where the window keeps its browser data.
-        folders.extend(dirs.iter().flat_map(|d| [d.profile.join(r"Documents\Sentinel Reports"), d.local.join("app.projectsentinel.desktop")]));
+        folders.extend(dirs.iter().flat_map(|d| [d.profile.join("Documents").join("Sentinel Reports"), d.local.join("app.projectsentinel.desktop")]));
+        if cfg!(unix) {
+            folders.extend(dirs.iter().flat_map(|d| [d.roaming.join("app.projectsentinel.desktop"), d.profile.join(".local/share/app.projectsentinel.desktop")]));
+        }
         Self::with_identity(data_dir, provider, nvd, dirs, emit, own::Own::running(folders))
     }
 
@@ -538,8 +541,12 @@ impl Engine {
                     for a in added {
                         let app = a.exe.as_deref().and_then(|e| self.live.read().index.find(e).map(|a| (a.key.clone(), a.name.clone())));
                         if a.exe.as_deref().is_some_and(|e| self.judge(e).is_own()) {
-                            let ev =
-                                Event::new(EventKind::StartupAdded, Severity::Info, "Sentinel now starts with Windows", format!("{}: {}. Sentinel recognised its own program.", a.location, a.command));
+                            let ev = Event::new(
+                                EventKind::StartupAdded,
+                                Severity::Info,
+                                format!("Sentinel now starts with {}", crate::platform::NAME),
+                                format!("{}: {}. Sentinel recognised its own program.", a.location, a.command),
+                            );
                             events.push(tag(ev, app.map(|a| a.0)));
                             continue;
                         }
@@ -653,19 +660,21 @@ impl Engine {
                 let l = self.live.read();
                 users.iter().find_map(|(pid, _)| l.processes.iter().find(|p| p.pid == *pid && p.own.is_none())).map(|p| (p.app_key.clone(), p.app_name.clone()))
             };
-            let by = who.as_ref().map_or_else(|| "Windows did not report which application made the changes.".to_string(), |(_, n)| format!("{n} had at least one of the changed files open."));
+            let by = who
+                .as_ref()
+                .map_or_else(|| format!("{} did not report which application made the changes.", crate::platform::NAME), |(_, n)| format!("{n} had at least one of the changed files open."));
             events.push(tag(Event::new(EventKind::FolderActivity, Severity::Info, format!("{count} file changes in {folder}"), by.clone()), who.as_ref().map(|w| w.0.clone())));
             if count >= 1000 {
                 let f = Finding::new(format!("behavior:mass:{folder}").to_lowercase(), Module::Behavior, "mass_change", format!("Many files changed in {folder}"))
                     .explain(
-                        format!("Windows reported {count} file changes in {folder} within about a minute."),
+                        format!("{} reported {count} file changes in {folder} within about a minute.", crate::platform::NAME),
                         "Copying, extracting, synchronising and building software all do this. Ransomware also changes many personal files quickly.",
                     )
                     .evidence(vec![by])
                     .rate(Severity::Medium, Confidence::Low, Basis::Inferred, 0.9)
                     .steps(&[
                         "If you were copying, extracting or synchronising files, no action is needed.",
-                        "If your files no longer open or have strange names, disconnect from the network and run Windows Security.",
+                        &format!("If your files no longer open or have strange names, disconnect from the network and run {}.", crate::platform::SCANNER),
                     ]);
                 found.push(match &who {
                     Some((k, n)) => f.app(k, n),
@@ -787,7 +796,7 @@ impl Engine {
 
     fn own_parts(&self) -> Vec<Application> {
         let l = self.live.read();
-        own::dependencies(l.index.apps().iter().find(|a| a.name.to_lowercase().contains("webview2 runtime")))
+        own::dependencies(l.index.apps().iter().find(|a| cfg!(windows) && a.name.to_lowercase().contains("webview2 runtime")))
     }
 
     fn own_findings(&self) -> Vec<Finding> {
@@ -800,7 +809,7 @@ impl Engine {
                         .explain(reason, "Only an update should change this file, and an update has a new version number.")
                         .evidence(vec![format!("File: {exe}")])
                         .rate(Severity::High, Confidence::Medium, Basis::Observed, 0.8)
-                        .steps(&["Install Sentinel again from its page on GitHub.", "Scan the file with Windows Security."])
+                        .steps(&["Install Sentinel again from its page on GitHub.", &format!("Scan the file with {}.", crate::platform::SCANNER)])
                         .app(own::INSTALL_KEY, own::PRODUCT),
                 );
             }
@@ -1129,7 +1138,7 @@ impl Engine {
 
     pub fn check_updates(&self) -> Result<usize> {
         self.require_online()?;
-        self.begin_task("Windows Package Manager", 1)?;
+        self.begin_task(crate::platform::PACKAGES, 1)?;
         let r = updates::check();
         self.end_task();
         self.note_source(system::WINGET, &r, r.as_ref().ok().map(Vec::len), None);
@@ -1381,7 +1390,7 @@ impl Engine {
         let (mut observations, summary) = behavior::assess(&judged, procs.len(), &connections, &findings, &events);
         if let own::Verdict::Own { evidence, .. } = &verdict {
             let signed = app.signature.as_ref().is_some_and(|s| s.status == "valid");
-            let note = if signed { "" } else { " This build has no digital signature, so Windows cannot confirm its publisher." };
+            let note = if signed || cfg!(target_os = "linux") { "" } else { " This build has no digital signature of a known publisher, so the system cannot confirm where it comes from." };
             observations.insert(0, behavior::Observation { text: format!("This is Sentinel itself. {}{note}", evidence.join(" ")), level: "ordinary".into(), basis: Basis::Observed });
         }
         let (vulns, coverage) = self.evaluate_app(&app, self.settings().include_uncertain_matches)?;
@@ -1495,7 +1504,8 @@ impl Engine {
         let e = self.clone();
         std::thread::Builder::new().name("sentinel-scan".into()).spawn(move || {
             let apps = e.live.read().index.apps().to_vec();
-            let data: Vec<PathBuf> = e.dirs.as_ref().map(|d| vec![d.local.clone(), d.roaming.clone()]).unwrap_or_default();
+            // The inventory of Linux and macOS is not complete enough to call a folder abandoned.
+            let data: Vec<PathBuf> = e.dirs.as_ref().filter(|_| cfg!(windows)).map(|d| vec![d.local.clone(), d.roaming.clone()]).unwrap_or_default();
             let age = e.settings().log_min_age_days;
             let r = catch_unwind(AssertUnwindSafe(|| scan::scan(&path, &apps, &data, age, find_duplicates, &progress)));
             let mut done = r.ok().filter(|r| !r.cancelled);
@@ -1730,12 +1740,12 @@ fn observed_app(key: &str, procs: &[ProcessInfo]) -> Application {
     let exe = p.and_then(|p| p.exe.clone()).or_else(|| key.strip_prefix("exe:").map(Into::into));
     Application {
         key: key.into(),
-        name: p.map_or_else(|| exe.as_deref().and_then(|e| e.rsplit('\\').next()).unwrap_or(key).to_string(), |p| p.app_name.clone()),
+        name: p.map_or_else(|| exe.as_deref().and_then(|e| Some(crate::platform::file_name(e))).unwrap_or(key).to_string(), |p| p.app_name.clone()),
         publisher: p.and_then(|p| p.publisher.clone()),
         install_location: exe.as_deref().and_then(|e| Path::new(e).parent()).map(|d| d.to_string_lossy().into_owned()),
         source: "observed".into(),
         executables: exe.into_iter().collect(),
-        notes: vec!["Seen running, but not registered as an installed application. Portable tools and Windows components look like this.".into()],
+        notes: vec!["Seen running, but not registered as an installed application. Portable tools and parts of the system look like this.".into()],
         ..Default::default()
     }
 }

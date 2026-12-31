@@ -7,6 +7,7 @@ import { useActions } from '../lib/actions'
 import { api } from '../lib/api'
 import { bytes, dateTime, percent, plural, rate, since } from '../lib/format'
 import { go, useQuery } from '../lib/hooks'
+import { SYSTEM, WINDOWS } from '../lib/platform'
 import type { ProcessInfo, ProcessPoint } from '../lib/types'
 
 type Row = ProcessInfo & { depth: number }
@@ -138,7 +139,7 @@ function Detail({ pid, onClose, onOpen }: { pid: number; onClose: () => void; on
                   ['Publisher', p.publisher],
                   ['CPU', percent(p.cpu, 1)],
                   ['Memory', bytes(p.mem)],
-                  ['Input and output', `Read ${rate(p.diskReadBps)}, write ${rate(p.diskWriteBps)}. Windows counts files, network and devices together.`],
+                  ['Input and output', `Read ${rate(p.diskReadBps)}, write ${rate(p.diskWriteBps)}.${WINDOWS ? ' Windows counts files, network and devices together.' : ''}`],
                   ['Started', p.startTime ? `${dateTime(p.startTime * 1000)}, running for ${since(p.startTime)}` : null],
                   ['Services', d.services.length ? d.services.map((s) => `${s.displayName} (${s.state.toLowerCase()})`).join(', ') : 'None'],
                 ]}
@@ -152,7 +153,7 @@ function Detail({ pid, onClose, onOpen }: { pid: number; onClose: () => void; on
                 ]}
               />
             </Section>
-            <Section title="File">{d.file ? <FileFacts file={d.file} /> : <p className="text-[13px] text-muted">Windows does not reveal the location of this process to applications without administrator rights.</p>}</Section>
+            <Section title="File">{d.file ? <FileFacts file={d.file} /> : <p className="text-[13px] text-muted">{SYSTEM} does not reveal the location of this process to applications without administrator rights.</p>}</Section>
             <Section title="Connections">
               <Table label="Connections of this process" columns={connectionColumns} rows={d.connections} rowKey={(c) => `${c.protocol}${c.localAddr}${c.localPort}${c.remoteAddr}${c.remotePort}`} empty="No open connections." />
             </Section>
@@ -192,7 +193,7 @@ export function Processes({ params }: { params: URLSearchParams }) {
               ['all', 'All processes'],
               ['active', 'Active now'],
               ['network', 'With connections'],
-              ['services', 'Windows services'],
+              ['services', 'Services'],
               ['own', 'Sentinel itself'],
             ]}
           />

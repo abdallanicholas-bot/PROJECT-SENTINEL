@@ -5,6 +5,7 @@ import { useActions } from '../lib/actions'
 import { api } from '../lib/api'
 import { dateTime, plural } from '../lib/format'
 import { useAction, useQuery } from '../lib/hooks'
+import { SYSTEM, WINDOWS } from '../lib/platform'
 import type { Comparison, SnapshotInfo } from '../lib/types'
 
 const CHANGE = { added: ['accent', 'Added'], removed: ['warning', 'Removed'], modified: ['plain', 'Changed'] } as const
@@ -63,8 +64,8 @@ export function Snapshots() {
   }
   return (
     <Page title="System Snapshots" intro="Records how this computer is set up, so you can see later what changed.">
-      <Notice>A snapshot is a list of names and settings. It is not a backup: it contains no files, and it cannot bring back programs or Windows.</Notice>
-      <Card title="Take a snapshot" note="Software, startup, services, firewall rules, important Windows settings, hardware and Sentinel's own settings.">
+      <Notice>A snapshot is a list of names and settings. It is not a backup: it contains no files, and it cannot bring back programs or {SYSTEM}.</Notice>
+      <Card title="Take a snapshot" note={`Software, startup, services, ${WINDOWS ? 'firewall rules, ' : ''}important ${SYSTEM} settings, hardware and Sentinel's own settings.`}>
         <form
           className="flex flex-wrap items-center gap-3"
           onSubmit={(e) => {
@@ -130,7 +131,7 @@ export function Snapshots() {
         </State>
       </Card>
       {result && <Differences key={result.id + result.other} c={result.c} live={result.other === 'now'} />}
-      {result?.other === 'now' && (
+      {WINDOWS && result?.other === 'now' && (
         <p className="text-xs text-muted">
           Put back is offered only for switches that Sentinel can also set: startup entries, scheduled tasks, services of installed programs and Sentinel's own firewall rules. Each one is previewed and confirmed on its own.
         </p>

@@ -16,7 +16,7 @@ const MAX_SNAPSHOTS: usize = 50;
 
 pub(super) const NVD: &str = "National Vulnerability Database";
 pub(super) const KEV: &str = "CISA Known Exploited Vulnerabilities";
-pub(super) const WINGET: &str = "Windows Package Manager";
+pub(super) const WINGET: &str = crate::platform::PACKAGES;
 
 #[derive(Default)]
 pub(super) struct SystemState {
@@ -112,7 +112,7 @@ impl Engine {
         let online: Vec<Value> = [
             (NVD, "services.nvd.nist.gov", "Vulnerability records for your software"),
             (KEV, "www.cisa.gov", "Which vulnerabilities are used in attacks"),
-            (WINGET, "Microsoft's winget source", "Newer versions of your software"),
+            (WINGET, if cfg!(windows) { "Microsoft's winget source" } else { "The list that your package manager keeps on this computer" }, "Newer versions of your software"),
         ]
         .into_iter()
         .map(|(name, host, purpose)| {
@@ -148,7 +148,7 @@ impl Engine {
                 self.system.lock().hardware = h;
             }
         }
-        let log = self.record("Windows event log", self.provider.log_events(LOG_DAYS));
+        let log = self.record(if cfg!(windows) { "Windows event log" } else { "system records" }, self.provider.log_events(LOG_DAYS));
         if let Some(l) = &log {
             self.import_log(l);
         }
@@ -186,7 +186,7 @@ impl Engine {
         let l = self.live.read();
         let low = exe.to_lowercase();
         let running = l.processes.iter().find(|p| p.name.eq_ignore_ascii_case(exe)).map(|p| (p.app_key.clone(), p.app_name.clone()));
-        running.or_else(|| l.index.apps().iter().find(|a| a.executables.iter().any(|e| e.to_lowercase().rsplit('\\').next() == Some(low.as_str()))).map(|a| (a.key.clone(), a.name.clone())))
+        running.or_else(|| l.index.apps().iter().find(|a| a.executables.iter().any(|e| crate::platform::file_name(&e.to_lowercase()) == low)).map(|a| (a.key.clone(), a.name.clone())))
     }
 
     /// Adds what Windows recorded to Sentinel's own timeline, once, and reports programs that crash repeatedly.
@@ -195,7 +195,7 @@ impl Engine {
         let seen: Millis = self.db.get("log_seen").ok().flatten().unwrap_or(now_ms() - 86_400_000);
         let mut events = vec![];
         for e in log.iter().filter(|e| e.ts > seen).take(100) {
-            let app = (e.category.starts_with("app_")).then(|| e.title.split(".exe").next().map(|n| format!("{n}.exe"))).flatten().and_then(|n| self.app_by_file(&n));
+            let app = (e.category.starts_with("app_")).then(|| program_of(&e.title)).and_then(|n| self.app_by_file(&n));
             let sev = if matches!(e.category.as_str(), "blue_screen" | "hardware" | "drive") { Severity::Medium } else { Severity::Low };
             events.push(tag(Event::new(EventKind::Reliability, sev, e.title.clone(), e.detail.clone()).at(e.ts), app.map(|a| a.0)));
         }
@@ -207,7 +207,7 @@ impl Engine {
         let found = crashes(log, now_ms()).into_iter().filter(|(_, n)| *n >= CRASHES).map(|(exe, n)| {
             let f = Finding::new(format!("crash:{}", exe.to_lowercase()), Module::Performance, "crashes", format!("{exe} keeps crashing"))
                 .explain(
-                    format!("Windows recorded {n} crashes of this program during the last seven days."),
+                    format!("{} recorded {n} crashes of this program during the last seven days.", crate::platform::NAME),
                     "Repeated crashes can cost unsaved work. Common reasons are a faulty update, an add-on, a graphics driver or damaged files.",
                 )
                 .evidence(log.iter().filter(|e| e.category == "app_crash" && e.title.starts_with(&exe)).take(5).map(|e| e.detail.clone()).collect())
@@ -282,9 +282,11 @@ impl Engine {
         add("Software", self.provider.applications().map(|a| snapshot::software(&a)));
         add("Startup", self.provider.startup_entries().and_then(|e| Ok(snapshot::startup(&e, &host.tasks()?))));
         add("Services", self.provider.services().map(|s| snapshot::services(&s)));
-        add("Firewall", host.firewall().map(|f| snapshot::firewall(&f)));
-        let no_hardware = || Error::Unavailable("Hardware information", "Windows did not answer".into());
-        add("Windows", hw.as_ref().map(|h| snapshot::windows(h, &specs, &self.provider.config_state())).ok_or_else(no_hardware));
+        if cfg!(windows) {
+            add("Firewall", host.firewall().map(|f| snapshot::firewall(&f)));
+        }
+        let no_hardware = || Error::Unavailable("Hardware information", format!("{} did not answer", crate::platform::NAME));
+        add(crate::platform::NAME, hw.as_ref().map(|h| snapshot::windows(h, &specs, &self.provider.config_state())).ok_or_else(no_hardware));
         add("Hardware", hw.as_ref().map(|h| snapshot::hardware(h, &specs)).ok_or_else(no_hardware));
         let settings = serde_json::to_value(self.settings()).unwrap_or(Value::Null);
         add("Sentinel", Ok(snapshot::settings(&settings)));
@@ -557,6 +559,14 @@ fn summary(s: &snapshot::Snapshot) -> Value {
 }
 
 /// Crashes per program during the last seven days.
+/// The program that a record is about: `game.exe crashed`, `game stopped responding`.
+fn program_of(title: &str) -> String {
+    match title.split_once(".exe") {
+        Some((n, _)) => format!("{n}.exe"),
+        None => title.trim_end_matches(" crashed").trim_end_matches(" stopped responding").into(),
+    }
+}
+
 fn crashes(log: &[LogEvent], now: Millis) -> Vec<(String, u32)> {
     let mut n: BTreeMap<String, u32> = BTreeMap::new();
     for e in log.iter().filter(|e| e.category == "app_crash" && now - e.ts < 7 * 86_400_000) {
@@ -568,6 +578,11 @@ fn crashes(log: &[LogEvent], now: Millis) -> Vec<(String, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn records_name_their_program() {
+        assert_eq!(["a b.exe crashed", "game.exe stopped responding", "tool-2 crashed"].map(program_of), ["a b.exe", "game.exe", "tool-2"]);
+    }
 
     #[test]
     fn the_catalog_of_exploited_vulnerabilities_is_checked_before_use() {

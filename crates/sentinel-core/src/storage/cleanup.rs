@@ -288,6 +288,10 @@ impl Cleaner<'_> {
     }
 }
 
+/// "Another drive", and the reasons for which a file cannot be moved right now.
+const OTHER_DRIVE: i32 = if cfg!(windows) { 17 } else { 18 };
+const BUSY: &[i32] = if cfg!(windows) { &[5, 32, 33] } else { &[1, 13, 16, 26] };
+
 /// Moves a file without ever overwriting. Across drives it copies, verifies, then removes.
 fn move_file(from: &Path, to: &Path) -> Result<()> {
     if fs::symlink_metadata(to).is_ok() {
@@ -295,7 +299,7 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
     }
     match fs::rename(from, to) {
         Ok(()) => Ok(()),
-        Err(e) if e.raw_os_error() == Some(17) => {
+        Err(e) if e.raw_os_error() == Some(OTHER_DRIVE) => {
             fs::copy(from, to)?;
             if hash(from)? != hash(to)? {
                 fs::remove_file(to)?;
@@ -307,7 +311,7 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
             }
             Ok(())
         }
-        Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => Err(Error::Invalid("the file is in use or protected".into())),
+        Err(e) if e.raw_os_error().is_some_and(|c| BUSY.contains(&c)) => Err(Error::Invalid("the file is in use or protected".into())),
         Err(e) => Err(e.into()),
     }
 }
@@ -321,7 +325,10 @@ pub fn hash(p: &Path) -> Result<blake3::Hash> {
 #[cfg(test)]
 mod tests {
     use super::{super::safety::tests::*, *};
-    use std::time::Duration;
+
+    /// The Discord cache, and the name of its program.
+    const CACHE: &str = if cfg!(windows) { "discord.exe:Cache" } else { "discord:Cache" };
+    const PROGRAM: &str = if cfg!(windows) { "Discord.exe" } else { "Discord" };
 
     struct Env {
         _t: tempfile::TempDir,
@@ -332,16 +339,16 @@ mod tests {
     impl Env {
         fn new() -> Self {
             let (t, dirs) = sandbox();
-            Self { q: dirs.local.join(r"Sentinel\quarantine"), db: Db::memory().unwrap(), dirs, _t: t }
+            Self { q: dirs.local.join(rel(r"Sentinel\quarantine")), db: Db::memory().unwrap(), dirs, _t: t }
         }
         fn c(&self) -> Cleaner<'_> {
             Cleaner { db: &self.db, dirs: &self.dirs, quarantine: &self.q }
         }
         fn cache(&self, name: &str, n: usize) -> PathBuf {
-            file(&self.dirs.roaming.join(r"discord\Cache").join(name), n)
+            file(&self.dirs.roaming.join(rel(r"discord\Cache")).join(rel(name)), n)
         }
         fn plan(&self) -> Plan {
-            self.c().plan(&["discord.exe:Cache".into()], &Settings::default(), &[]).unwrap()
+            self.c().plan(&[CACHE.into()], &Settings::default(), &[]).unwrap()
         }
         fn count(&self, state: &str) -> usize {
             self.db.quarantine(Some(state)).unwrap().len()
@@ -416,7 +423,7 @@ mod tests {
     fn files_that_changed_or_became_links_are_skipped() {
         let e = Env::new();
         let (a, b, c) = (e.cache("a", 10), e.cache(r"dir\b", 10), e.cache("c", 10));
-        let secret = file(&e.dirs.profile.join(r"Documents\b"), 10);
+        let secret = file(&e.dirs.profile.join(rel(r"Documents\b")), 10);
         let p = e.plan();
         fs::write(&a, "changed").unwrap();
         // The folder is swapped for a junction between preview and confirmation.
@@ -431,14 +438,29 @@ mod tests {
     #[test]
     fn failures_leave_the_database_consistent() {
         let e = Env::new();
-        let (a, b) = (e.cache("a", 10), e.cache("b", 10));
-        let p = e.plan();
+        let b = e.cache("b", 10);
+        #[cfg(windows)]
         use std::os::windows::fs::OpenOptionsExt;
+        #[cfg(windows)]
+        let (a, p) = (e.cache("a", 10), e.plan());
+        // A folder that may not be changed keeps its files, like a program that has them open does on Windows.
+        #[cfg(unix)]
+        let (a, p) = {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = e.cache(r"locked\c", 10);
+            let p = e.plan();
+            fs::set_permissions(locked.parent().unwrap(), fs::Permissions::from_mode(0o555)).unwrap();
+            (locked, p)
+        };
+        #[cfg(windows)]
         let lock = fs::OpenOptions::new().read(true).share_mode(1).open(&a).unwrap();
         let r = e.c().execute(&p, &yes(&p), &[]).unwrap();
         assert_eq!((r.files, r.skipped_count), (1, 1));
         assert!(r.skipped[0].reason.contains("in use"));
+        #[cfg(windows)]
         drop(lock);
+        #[cfg(unix)]
+        fs::set_permissions(a.parent().unwrap(), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         assert!(a.exists() && !b.exists());
         assert_eq!((e.count("held"), e.count("pending")), (1, 0));
         assert!(e.db.integrity_ok().unwrap());
@@ -447,7 +469,7 @@ mod tests {
     #[test]
     fn interrupted_moves_are_recovered() {
         let e = Env::new();
-        let stored = file(&e.q.join(r"b\1"), 5);
+        let stored = file(&e.q.join(rel(r"b\1")), 5);
         let q = |id: &str, stored: &Path| QuarantineItem {
             id: id.into(),
             batch: "b".into(),
@@ -459,7 +481,7 @@ mod tests {
             state: "pending".into(),
         };
         e.db.put_quarantine(&q("moved", &stored)).unwrap();
-        e.db.put_quarantine(&q("never", &e.q.join(r"b\2"))).unwrap();
+        e.db.put_quarantine(&q("never", &e.q.join(rel(r"b\2")))).unwrap();
         assert_eq!(e.c().recover().unwrap(), 2);
         let all = e.db.quarantine(None).unwrap();
         assert_eq!((all.len(), all[0].id.as_str(), all[0].state.as_str()), (1, "moved", "held"));
@@ -474,7 +496,7 @@ mod tests {
         let id = e.db.quarantine(Some("held")).unwrap()[0].id.clone();
         assert!(matches!(e.c().purge(std::slice::from_ref(&id), 0), Err(Error::ConfirmationRequired(_))));
         // A tampered record cannot be used to delete something else.
-        let victim = file(&e.dirs.profile.join(r"Documents\v"), 1);
+        let victim = file(&e.dirs.profile.join(rel(r"Documents\v")), 1);
         e.db.put_quarantine(&QuarantineItem {
             id: "evil".into(),
             batch: "b".into(),
@@ -509,15 +531,16 @@ mod tests {
     fn running_programs_block_their_cache() {
         let e = Env::new();
         let a = e.cache("a", 10);
-        let ids = ["discord.exe:Cache".to_string()];
-        assert!(e.c().plan(&ids, &Settings::default(), &["Discord.exe".into()]).is_err());
+        let ids = [CACHE.to_string()];
+        assert!(e.c().plan(&ids, &Settings::default(), &[PROGRAM.into()]).is_err());
         let p = e.plan();
-        let r = e.c().execute(&p, &yes(&p), &["Discord.exe".into()]).unwrap();
+        let r = e.c().execute(&p, &yes(&p), &[PROGRAM.into()]).unwrap();
         assert_eq!((r.files, r.skipped_count), (0, 1));
         assert!(a.exists());
         assert!(e.c().plan(&["made-up".into()], &Settings::default(), &[]).is_err());
     }
 
+    #[cfg(windows)]
     #[test]
     fn documents_are_never_part_of_a_plan() {
         let e = Env::new();
@@ -527,7 +550,7 @@ mod tests {
         file(&e.dirs.temp.join("junk.tmp"), 10);
         file(&e.dirs.profile.join(r"Documents\old.tmp"), 10);
         file(&e.dirs.profile.join(r"Downloads\old.tmp"), 10);
-        let p = e.c().plan_at(&["temp".into()], &Settings::default(), &[], SystemTime::now() + Duration::from_secs(900 * 86_400)).unwrap();
+        let p = e.c().plan_at(&["temp".into()], &Settings::default(), &[], SystemTime::now() + std::time::Duration::from_secs(900 * 86_400)).unwrap();
         assert_eq!(p.items.iter().map(|i| i.path.rsplit('\\').next().unwrap()).collect::<Vec<_>>(), ["junk.tmp"]);
     }
 }

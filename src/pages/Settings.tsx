@@ -6,6 +6,7 @@ import { Button, Card, Checkbox, Dialog, Facts, Notice, Page, Select, State, Tag
 import { api } from '../lib/api'
 import { ago, bytes, count, dateTime, percent, words } from '../lib/format'
 import { clearCache, useAction, useQuery } from '../lib/hooks'
+import { SYSTEM } from '../lib/platform'
 import { useApp } from '../lib/settings'
 import type { Settings, Severity } from '../lib/types'
 
@@ -189,7 +190,7 @@ export function SettingsPage({ params }: { params: URLSearchParams }) {
             options={[
               ['dark', 'Dark'],
               ['light', 'Light'],
-              ['system', 'Same as Windows'],
+              ['system', `Same as ${SYSTEM}`],
             ]}
           />
         </Card>
@@ -214,7 +215,7 @@ export function SettingsPage({ params }: { params: URLSearchParams }) {
         <div data-section="notifications">
           <Card title="Notifications">
             <div className="space-y-3">
-              <Option title="Show Windows notifications" checked={n.desktop} onChange={(v) => note({ desktop: v })}>
+              <Option title={`Show ${SYSTEM} notifications`} checked={n.desktop} onChange={(v) => note({ desktop: v })}>
                 Without this, notifications appear only inside Sentinel.
               </Option>
               <fieldset className="space-y-2">
@@ -237,7 +238,7 @@ export function SettingsPage({ params }: { params: URLSearchParams }) {
               </Option>
               <Option title="Watch network connections" checked={s.monitorNetwork} onChange={(v) => set({ monitorNetwork: v })} />
               <Option title="Count changes in personal folders" checked={s.watchFolders} onChange={(v) => set({ watchFolders: v })}>
-                Documents, Desktop, Pictures and Downloads. File names are not stored.
+                Documents, Desktop, Pictures and Downloads. File names are not stored.{SYSTEM === 'macOS' && ' macOS asks for your permission for each folder.'}
               </Option>
               <NumberField label="Performance interval" unit="seconds" min={1} max={60} value={s.sampleIntervalMs / 1000} onSave={(v) => set({ sampleIntervalMs: Math.round(v * 1000) })} />
               <NumberField label="Process interval" unit="seconds" min={2} max={120} value={s.processIntervalMs / 1000} onSave={(v) => set({ processIntervalMs: Math.round(v * 1000) })} />

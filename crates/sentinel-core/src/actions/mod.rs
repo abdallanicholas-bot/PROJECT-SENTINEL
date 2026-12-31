@@ -4,6 +4,9 @@
 //! There is no request that carries a command: programs, rules and entries are named by what Sentinel found itself, and
 //! are looked up again right before the change.
 pub mod host;
+#[cfg(unix)]
+pub mod unix;
+#[cfg(windows)]
 pub mod win;
 
 use crate::{
@@ -13,6 +16,25 @@ use crate::{
 use host::ProcessFacts;
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
+
+/// Carries out actions on the system that this program was built for.
+pub fn native_host() -> std::sync::Arc<dyn host::ActionHost> {
+    #[cfg(windows)]
+    return std::sync::Arc::new(win::WindowsHost);
+    #[cfg(unix)]
+    return std::sync::Arc::new(unix::UnixHost);
+}
+
+/// Whether an action exists on this system. The others are neither offered nor accepted.
+pub fn supported(id: &str) -> bool {
+    cfg!(windows) || ["process.", "settings.", "cleanup."].iter().any(|p| id.starts_with(p))
+}
+
+const CLOSE: &str = if cfg!(windows) {
+    "Asks the program to close, as if you had clicked its X button."
+} else {
+    "Asks the program to end by itself. Most programs clean up first, but not every program asks about unsaved work."
+};
 
 /// Firewall rules made by Sentinel carry this group. Others are never changed.
 pub const FIREWALL_GROUP: &str = "Project Sentinel";
@@ -34,23 +56,13 @@ pub struct ActionDef {
 }
 
 macro_rules! action {
-    ($id:literal, $name:literal, $cat:literal, $risk:ident, $admin:literal, $rev:literal, $desc:literal, $verify:literal, $undo:literal) => {
+    ($id:literal, $name:literal, $cat:literal, $risk:ident, $admin:literal, $rev:literal, $desc:expr, $verify:literal, $undo:literal) => {
         ActionDef { id: $id, name: $name, description: $desc, category: $cat, risk: Risk::$risk, administrator: $admin, reversible: $rev, rollback: $undo, verification: $verify }
     };
 }
 
 pub const ACTIONS: &[ActionDef] = &[
-    action!(
-        "process.close",
-        "Close program",
-        "process",
-        Moderate,
-        "none",
-        false,
-        "Asks the program to close, as if you had clicked its X button.",
-        "Checks that the process has ended.",
-        "Start the program again yourself."
-    ),
+    action!("process.close", "Close program", "process", Moderate, "none", false, CLOSE, "Checks that the process has ended.", "Start the program again yourself."),
     action!(
         "process.terminate",
         "End process",
@@ -197,7 +209,7 @@ pub const ACTIONS: &[ActionDef] = &[
 ];
 
 pub fn definition(id: &str) -> Result<&'static ActionDef> {
-    ACTIONS.iter().find(|a| a.id == id).ok_or_else(|| Error::Invalid(format!("there is no action called {id}")))
+    ACTIONS.iter().find(|a| a.id == id && supported(id)).ok_or_else(|| Error::Invalid(format!("there is no action called {id}")))
 }
 
 /// What the interface can ask for. Unknown actions and missing or extra-long values are refused when this is read.
@@ -468,9 +480,8 @@ pub fn is_windows_task(path: &str) -> bool {
     path.to_lowercase().starts_with(r"\microsoft\windows\")
 }
 
-pub fn in_windows(exe: &str) -> bool {
-    exe.to_lowercase().get(1..).is_some_and(|r| r.starts_with(r":\windows\"))
-}
+/// Part of the operating system itself.
+pub use crate::platform::in_system as in_windows;
 
 /// A plain path of a program on a local drive.
 pub fn check_program(p: &str) -> Result<()> {
@@ -536,6 +547,7 @@ pub fn approved_value(enabled: bool, now: Millis) -> Vec<u8> {
 // ---------------------------------------------------------------------- protected processes
 
 /// Windows stops working, signs you out or loses protection without these.
+#[cfg(windows)]
 const WINDOWS_CORE: &[&str] = &[
     "system",
     "registry",
@@ -559,6 +571,7 @@ const WINDOWS_CORE: &[&str] = &[
     "audiodg.exe",
     "wudfhost.exe",
 ];
+#[cfg(windows)]
 const SECURITY: &[&str] = &["msmpeng.exe", "mssense.exe", "nissrv.exe", "securityhealthservice.exe", "mpdefendercoreservice.exe", "smartscreen.exe", "sgrmbroker.exe"];
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -567,8 +580,90 @@ pub struct Guard {
     pub warnings: Vec<String>,
 }
 
+/// Without these the session ends, or the computer stops.
+#[cfg(unix)]
+const UNIX_CORE: &[&str] = &[
+    "systemd",
+    "init",
+    "launchd",
+    "kernel_task",
+    "dbus-daemon",
+    "dbus-broker",
+    "dbus-broker-launch",
+    "xorg",
+    "xwayland",
+    "gnome-shell",
+    "gnome-session-binary",
+    "gnome-session-service",
+    "kwin_wayland",
+    "kwin_x11",
+    "plasmashell",
+    "ksmserver",
+    "startplasma-wayland",
+    "startplasma-x11",
+    "xfce4-session",
+    "xfwm4",
+    "cinnamon",
+    "cinnamon-session-binary",
+    "mate-session",
+    "sway",
+    "hyprland",
+    "wayfire",
+    "gdm-x-session",
+    "gdm-wayland-session",
+    "sddm",
+    "lightdm",
+    "windowserver",
+    "loginwindow",
+    "pipewire",
+    "wireplumber",
+];
+
+/// Decides whether a process may be ended. Processes of other accounts, among them the whole system, are refused.
+#[cfg(unix)]
+pub fn process_policy(p: &ProcessInfo, f: &ProcessFacts, sig: Option<&Signature>, children: usize) -> Guard {
+    use crate::platform::{file_name, NAME};
+    let no = |s: String| Guard { refused: Some(s), warnings: vec![] };
+    if p.own.is_some() {
+        return no("This process is part of Sentinel. To stop Sentinel, choose Quit in its menu.".into());
+    }
+    if p.pid <= 2 || f.critical {
+        return no(format!("{NAME} itself depends on this process. Ending it would stop the computer."));
+    }
+    if f.protected {
+        return no("This process belongs to the system or to another account. Sentinel ends only your own programs.".into());
+    }
+    let Some(exe) = f.exe.as_deref() else {
+        return no(format!("{NAME} does not reveal which program this is, so Sentinel cannot tell whether it is safe to end."));
+    };
+    if p.exe.as_deref().is_some_and(|e| e != exe) {
+        return no("This process now runs a different program than the one shown.".into());
+    }
+    let system = ["/usr/", "/bin/", "/sbin/", "/lib/", "/System/"].iter().any(|d| exe.starts_with(d));
+    if system && [p.name.as_str(), file_name(exe)].iter().any(|n| UNIX_CORE.contains(&n.to_lowercase().as_str())) {
+        return no("Your desktop session depends on this process. Ending it could sign you out and close every program.".into());
+    }
+    let mut w = vec![];
+    if in_windows(exe) {
+        w.push(format!("This program is part of {NAME}. Something may stop working until you sign in again."));
+    }
+    if !p.services.is_empty() {
+        w.push(format!("It runs these services: {}. {NAME} may start it again by itself.", p.services.join(", ")));
+    }
+    if children > 0 {
+        w.push(format!("It started {children} other process{}, which may keep running or end with it.", if children == 1 { "" } else { "es" }));
+    }
+    match sig.map(|s| s.status.as_str()) {
+        Some("invalid") => w.push("Its digital signature is broken.".into()),
+        Some("unsigned") => w.push("Its publisher could not be verified, so check that this is the program you mean.".into()),
+        _ => {}
+    }
+    Guard { refused: None, warnings: w }
+}
+
 /// Decides whether a process may be ended. Names alone decide nothing: the path, what Windows says about the process
 /// and its publisher count.
+#[cfg(windows)]
 pub fn process_policy(p: &ProcessInfo, f: &ProcessFacts, sig: Option<&Signature>, children: usize) -> Guard {
     let no = |s: &str| Guard { refused: Some(s.into()), warnings: vec![] };
     let name = p.name.to_lowercase();
@@ -685,7 +780,37 @@ pub fn same_publisher(a: &str, b: &str) -> bool {
     a.iter().any(|w| b.contains(w))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
+mod unix_tests {
+    use super::*;
+
+    #[test]
+    fn the_session_and_other_accounts_are_protected() {
+        let p = |name: &str, exe: &str| {
+            (ProcessInfo { pid: 900, name: name.into(), exe: Some(exe.into()), ..Default::default() }, ProcessFacts { exe: Some(exe.into()), windows: 1, ..Default::default() })
+        };
+        for (n, e) in [("gnome-shell", "/usr/bin/gnome-shell"), ("Xorg", "/usr/lib/xorg/Xorg"), ("systemd", "/usr/lib/systemd/systemd"), ("WindowServer", "/System/Library/x/WindowServer")] {
+            let (i, f) = p(n, e);
+            assert!(process_policy(&i, &f, None, 0).refused.is_some(), "{n}");
+        }
+        let (i, f) = p("gnome-shell", "/home/me/gnome-shell");
+        assert!(process_policy(&i, &f, None, 0).refused.is_none(), "a name alone protects nothing");
+        let (i, f) = p("game", "/opt/game/game");
+        assert_eq!(process_policy(&i, &f, None, 0), Guard::default());
+        assert!(process_policy(&i, &ProcessFacts { protected: true, ..f.clone() }, None, 0).refused.is_some());
+        assert!(process_policy(&i, &ProcessFacts { exe: Some("/opt/other".into()), ..f.clone() }, None, 0).refused.is_some());
+        assert!(process_policy(&i, &ProcessFacts { exe: None, ..f.clone() }, None, 0).refused.is_some());
+        assert!(process_policy(&ProcessInfo { own: Some("main".into()), ..i }, &f, None, 0).refused.is_some());
+    }
+
+    #[test]
+    fn only_actions_of_this_system_exist() {
+        let known: Vec<&str> = ACTIONS.iter().map(|a| a.id).filter(|id| definition(id).is_ok()).collect();
+        assert_eq!(known, ["process.close", "process.terminate", "settings.restore", "cleanup.run", "cleanup.restore", "cleanup.purge"]);
+    }
+}
+
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

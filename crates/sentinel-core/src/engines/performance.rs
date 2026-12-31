@@ -296,7 +296,7 @@ impl PerformanceEngine {
             let sev = if commit.is_some() { Severity::High } else { Severity::Medium };
             out.push(attach(
                 Finding::new("perf:memory", Module::Performance, "memory_pressure", "Your system is running low on memory")
-                    .explain(lead + &who, "When memory runs out, Windows moves data to disk, which is far slower. Programs may pause, and at the commit limit they can fail.")
+                    .explain(lead + &who, &format!("When memory runs out, {} moves data to disk, which is far slower. Programs may pause, and in the end they can fail.", crate::platform::NAME))
                     .evidence(top_list(&apps, |a| a.mem as f64, |a| format!("{}: {} on average", a.name, bytes(a.mem as f64)), 50e6))
                     .rate(sev, Confidence::High, Basis::Observed, 0.7)
                     .steps(&[
@@ -379,7 +379,7 @@ impl PerformanceEngine {
             if r.len() < RESTART_COUNT {
                 continue;
             }
-            let file = exe.rsplit('\\').next().unwrap_or(exe).to_string();
+            let file = crate::platform::file_name(exe).to_string();
             let owner = self.procs.values().find(|h| h.name.eq_ignore_ascii_case(&file));
             let name = owner.map_or(file.clone(), |o| o.app_name.clone());
             let mut f = Finding::new(format!("perf:restart:{exe}"), Module::Performance, "restarts", format!("{name} keeps restarting"))
@@ -389,7 +389,10 @@ impl PerformanceEngine {
                 )
                 .evidence(vec![format!("Program: {exe}"), format!("Restarts observed: {}", r.len())])
                 .rate(Severity::Low, Confidence::Medium, Basis::Observed, 0.4)
-                .steps(&["Check Windows Event Viewer, under Application, for crash records.", "Update or reinstall the program if it continues."]);
+                .steps(&[
+                    if cfg!(windows) { "Check Windows Event Viewer, under Application, for crash records." } else { "Look for its crashes under System Health." },
+                    "Update or reinstall the program if it continues.",
+                ]);
             if let Some(o) = owner {
                 f = f.app(&o.app_key, &o.app_name);
             }

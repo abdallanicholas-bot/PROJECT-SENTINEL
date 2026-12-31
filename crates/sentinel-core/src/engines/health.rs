@@ -83,18 +83,19 @@ pub fn evaluate(i: &Input) -> Health {
 
     let since = i.now - RELIABILITY_DAYS * 86_400_000;
     let reliability = match i.log {
-        None => empty("Reliability", 20, "The event log of Windows could not be read."),
+        None => empty("Reliability", 20, if cfg!(windows) { "The event log of Windows could not be read." } else { "The records of the system could not be read." }),
         Some(log) => {
             let mut r = vec![];
             for (cat, one, many, points, most) in [
-                ("blue_screen", "blue screen", "blue screens", 25, 50),
+                ("blue_screen", if cfg!(windows) { "blue screen" } else { "system crash" }, if cfg!(windows) { "blue screens" } else { "system crashes" }, 25, 50),
+                ("memory", "time that the memory was full", "times that the memory was full", 5, 20),
                 ("hardware", "hardware error", "hardware errors", 15, 45),
                 ("shutdown", "unexpected shutdown", "unexpected shutdowns", 10, 30),
                 ("app_crash", "program crash", "program crashes", 3, 24),
                 ("app_hang", "program that stopped responding", "programs that stopped responding", 2, 12),
                 ("service", "service failure", "service failures", 2, 12),
                 ("driver", "driver problem", "driver problems", 4, 16),
-                ("update", "failed Windows update", "failed Windows updates", 3, 12),
+                ("update", "failed system update", "failed system updates", 3, 12),
             ] {
                 let mut times: Vec<Millis> = log.iter().filter(|e| e.category == cat && e.ts >= since).map(|e| e.ts).collect();
                 times.sort();

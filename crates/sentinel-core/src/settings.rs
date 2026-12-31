@@ -81,7 +81,8 @@ impl Default for Settings {
             max_events: 50_000,
             monitor_behavior: true,
             monitor_network: true,
-            watch_folders: true,
+            // macOS asks for permission for each of these folders, which should not be the first thing Sentinel does.
+            watch_folders: !cfg!(target_os = "macos"),
             online_lookups: false,
             resolve_hostnames: false,
             check_for_updates: None,

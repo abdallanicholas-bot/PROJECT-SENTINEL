@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api, type SettingsPage } from '../lib/api'
 import { bytes, words } from '../lib/format'
 import { useAction } from '../lib/hooks'
+import { SYSTEM, WINDOWS } from '../lib/platform'
 import type { Column } from './Table'
 import type { Connection, FileDetails, Signature } from '../lib/types'
 import { Button, Facts, Notice, Tag } from './ui'
@@ -30,11 +31,17 @@ export const Reveal = ({ path, label = 'Show in folder' }: { path: string; label
   </ActionButton>
 )
 
-export const WindowsSettings = ({ page, children }: { page: SettingsPage; children: string }) => (
-  <ActionButton icon={ExternalLink} run={() => api.openSettingsPage(page)}>
-    {children}
-  </ActionButton>
-)
+const MAC_SETTINGS: Partial<Record<SettingsPage, string>> = { security: 'Privacy & Security settings', startup: 'Login Items', update: 'Software Update', storage: 'Storage settings', network: 'Network settings' }
+
+/** Opens a page of the system settings. Linux desktops have no common address for theirs, so there is no button. */
+export const SystemSettings = ({ page, children }: { page: SettingsPage; children: string }) => {
+  const label = WINDOWS ? children : SYSTEM === 'macOS' ? MAC_SETTINGS[page] : undefined
+  return label ? (
+    <ActionButton icon={ExternalLink} run={() => api.openSettingsPage(page)}>
+      {label}
+    </ActionButton>
+  ) : null
+}
 
 export const WebLink = ({ url, children }: { url: string; children: string }) => (
   <ActionButton icon={ExternalLink} run={() => api.openWeb(url)}>
@@ -69,7 +76,7 @@ export function FileFacts({ file }: { file: FileDetails }) {
       />
       <div className="flex flex-wrap gap-2">
         <Reveal path={file.path} />
-        <ActionButton run={() => api.fileProperties(file.path)}>File properties</ActionButton>
+        {WINDOWS && <ActionButton run={() => api.fileProperties(file.path)}>File properties</ActionButton>}
       </div>
     </div>
   )

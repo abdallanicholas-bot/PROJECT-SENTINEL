@@ -9,3 +9,5 @@ playwright-report/
 .env*
 /Project-Sentinel-Setup.exe
 /Project-Sentinel-Portable.zip
+/Project-Sentinel-Linux.*
+/Project-Sentinel-Mac.dmg

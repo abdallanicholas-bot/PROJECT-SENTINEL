@@ -1,5 +1,5 @@
-//! The few places where Sentinel asks Windows to open something for the user.
-//! Nothing here runs a scanned file: Explorer selects it or shows its properties.
+//! Explorer selects a file or shows its properties. Nothing here runs it.
+use super::failed;
 use sentinel_core::error::{Error, Result};
 use std::{ffi::OsStr, os::windows::ffi::OsStrExt, path::Path, ptr::null};
 use windows_sys::Win32::{
@@ -29,11 +29,7 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
 
-fn failed(what: &'static str) -> Error {
-    Error::Unavailable(what, "Windows could not open it".into())
-}
-
-fn open(uri: &str) -> Result<()> {
+pub fn open(uri: &str) -> Result<()> {
     let (verb, file) = (wide("open"), wide(uri));
     // SAFETY: both strings are NUL-terminated and outlive the call.
     let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) };
@@ -42,27 +38,6 @@ fn open(uri: &str) -> Result<()> {
     } else {
         Err(failed("This page"))
     }
-}
-
-pub fn settings_uri(page: &str) -> Result<&'static str> {
-    SETTINGS_PAGES.iter().find(|(n, _)| *n == page).map(|(_, u)| *u).ok_or_else(|| Error::Invalid("unknown settings page".into()))
-}
-
-pub fn open_settings(page: &str) -> Result<()> {
-    open(settings_uri(page)?)
-}
-
-/// Only web pages over HTTPS. The address is normalised by the URL parser first.
-pub fn web_url(url: &str) -> Result<String> {
-    let u = tauri::Url::parse(url).map_err(|_| Error::Invalid("this is not a web address".into()))?;
-    if u.scheme() != "https" || u.host_str().is_none() || !u.username().is_empty() || u.password().is_some() || url.len() > 2000 {
-        return Err(Error::Invalid("only https web pages can be opened".into()));
-    }
-    Ok(u.to_string())
-}
-
-pub fn open_web(url: &str) -> Result<()> {
-    open(&web_url(url)?)
 }
 
 /// An existing file or folder on a local drive.
@@ -110,35 +85,5 @@ pub fn properties(path: &str) -> Result<()> {
         Ok(())
     } else {
         Err(failed("The properties dialog"))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_https_pages_open() {
-        assert_eq!(web_url("https://nvd.nist.gov/vuln/detail/CVE-2024-1").unwrap(), "https://nvd.nist.gov/vuln/detail/CVE-2024-1");
-        for bad in
-            ["http://example.test", "file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "calc.exe", r"C:\Windows\notepad.exe", "ms-settings:privacy", "https://user:pw@example.test", ""]
-        {
-            assert!(web_url(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn only_listed_settings_pages_open() {
-        assert_eq!(settings_uri("startup").unwrap(), "ms-settings:startupapps");
-        assert!(settings_uri("ms-settings:privacy").is_err());
-        assert!(settings_uri("calc").is_err());
-    }
-
-    #[test]
-    fn only_existing_local_paths_are_revealed() {
-        assert!(local_path(r"C:\Windows").is_ok());
-        for bad in [r"\\server\share\x", "C:", "relative", r"C:\Windows\explorer.exe:stream", r"C:\Windows /select", "https://x.test", r"C:\does-not-exist-sentinel"] {
-            assert!(local_path(bad).is_err(), "{bad}");
-        }
     }
 }

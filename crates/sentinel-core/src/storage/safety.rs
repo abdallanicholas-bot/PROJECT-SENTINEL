@@ -2,14 +2,19 @@
 //! The rules only ever allow: anything not recognised as an approved cache, log or temporary
 //! file is refused.
 use crate::error::{Error, Result};
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
+#[cfg(windows)]
+use std::path::{Component, Prefix};
 use std::{
     fs,
-    os::windows::fs::MetadataExt,
-    path::{Component, Path, PathBuf, Prefix},
+    path::{Path, PathBuf},
     time::SystemTime,
 };
 
+#[cfg(windows)]
 const REPARSE_POINT: u32 = 0x400;
+#[cfg(windows)]
 const SYSTEM: u32 = 0x4;
 
 /// Folder names that mark personal or irreplaceable data wherever they appear.
@@ -74,6 +79,20 @@ pub struct KnownDirs {
 }
 
 impl KnownDirs {
+    /// Linux: caches in `~/.cache` and settings in `~/.config`. macOS: `~/Library/Caches` and `~/Library/Application Support`.
+    /// Shared temporary folders such as `/tmp` hold files of every user and of the system, so they are never cleaned.
+    #[cfg(unix)]
+    pub fn from_env() -> Option<Self> {
+        let profile = crate::collect::unix::home().filter(|h| h.components().count() > 1)?;
+        let base = |var: &str, standard: &str| {
+            std::env::var_os(var).map(PathBuf::from).filter(|p| cfg!(target_os = "linux") && p.is_absolute() && is_inside(p, &profile)).unwrap_or_else(|| profile.join(standard))
+        };
+        let (local, roaming) = if cfg!(target_os = "macos") { ("Library/Caches", "Library/Application Support") } else { (".cache", ".config") };
+        let (local, roaming) = (base("XDG_CACHE_HOME", local), base("XDG_CONFIG_HOME", roaming));
+        Some(Self { temp: local.join("Temp"), local, roaming, profile, protected: vec![] })
+    }
+
+    #[cfg(windows)]
     pub fn from_env() -> Option<Self> {
         use crate::collect::win::env_dir;
         let local = env_dir("LOCALAPPDATA")?;
@@ -93,7 +112,28 @@ fn refuse<T>(p: &Path, why: &str) -> Result<T> {
     Err(Error::Unsafe(format!("{} ({why})", p.display())))
 }
 
+/// Rejects anything but a plain, absolute path. This runs before any file access.
+#[cfg(unix)]
+pub fn check_syntax(p: &Path) -> Result<()> {
+    let Some(s) = p.to_str().filter(|s| !s.is_empty() && !s.chars().any(char::is_control)) else {
+        return refuse(p, "the path is empty or not valid text");
+    };
+    let Some(rest) = s.strip_prefix('/') else {
+        return refuse(p, "the path is not absolute");
+    };
+    // Checked on the text, because Path::components silently normalises some of these.
+    for part in rest.split('/') {
+        match part {
+            ".." | "." => return refuse(p, "relative parts are not allowed"),
+            "" => return refuse(p, "the path contains an empty part"),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Rejects anything but a plain, absolute drive path. This runs before any file access.
+#[cfg(windows)]
 pub fn check_syntax(p: &Path) -> Result<()> {
     let s = p.to_string_lossy();
     if s.is_empty() || s.contains('\0') || p.to_str().is_none() {
@@ -125,9 +165,9 @@ pub fn check_syntax(p: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Case-insensitive "is strictly inside", compared folder by folder.
+/// "Is strictly inside", compared folder by folder. Upper and lower case differ only on Linux.
 pub fn is_inside(child: &Path, parent: &Path) -> bool {
-    let low = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+    let low = |p: &Path| p.components().map(|c| crate::platform::fold(&c.as_os_str().to_string_lossy())).collect::<Vec<_>>();
     let (c, p) = (low(child), low(parent));
     c.len() > p.len() && c[..p.len()] == p[..]
 }
@@ -141,7 +181,10 @@ fn plain(p: PathBuf) -> PathBuf {
 }
 
 pub fn is_link(m: &fs::Metadata) -> bool {
-    m.file_attributes() & REPARSE_POINT != 0
+    #[cfg(windows)]
+    return m.file_attributes() & REPARSE_POINT != 0;
+    #[cfg(unix)]
+    return m.file_type().is_symlink();
 }
 
 /// Whether a cleanup root itself is acceptable: a real folder, deep enough, in the user's
@@ -211,8 +254,13 @@ pub fn check_file(path: &Path, root: &Path, dirs: &KnownDirs, cache_owned: bool)
     if !m.is_file() {
         return refuse(path, "it is not a regular file");
     }
+    #[cfg(windows)]
     if m.file_attributes() & SYSTEM != 0 {
         return refuse(path, "it is marked as a system file");
+    }
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::uid(&m) != crate::collect::unix::uid() {
+        return refuse(path, "it belongs to another account");
     }
     // The resolved location must agree with the one that was approved.
     if !is_inside(&plain(fs::canonicalize(path)?), &real_root) {
@@ -224,15 +272,19 @@ pub fn check_file(path: &Path, root: &Path, dirs: &KnownDirs, cache_owned: bool)
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::process::Command;
+
+    /// Test paths are written the way of Windows.
+    pub fn rel(p: &str) -> PathBuf {
+        PathBuf::from(if cfg!(windows) { p.to_string() } else { p.replace('\\', "/") })
+    }
 
     /// A synthetic user profile in a temporary directory.
     pub fn sandbox() -> (tempfile::TempDir, KnownDirs) {
         let t = tempfile::tempdir().unwrap();
         // The long form of the path, since the temporary directory may use 8.3 names.
         let base = plain(fs::canonicalize(t.path()).unwrap()).join("home");
-        let d = KnownDirs { local: base.join(r"AppData\Local"), roaming: base.join(r"AppData\Roaming"), temp: base.join(r"AppData\Local\Temp"), profile: base, protected: vec![] };
-        for p in [&d.temp, &d.roaming, &d.profile.join("Documents"), &d.local.join(r"App\Cache")] {
+        let d = KnownDirs { local: base.join(rel(r"AppData\Local")), roaming: base.join(rel(r"AppData\Roaming")), temp: base.join(rel(r"AppData\Local\Temp")), profile: base, protected: vec![] };
+        for p in [&d.temp, &d.roaming, &d.profile.join("Documents"), &d.local.join(rel(r"App\Cache"))] {
             fs::create_dir_all(p).unwrap();
         }
         (t, d)
@@ -243,11 +295,37 @@ pub mod tests {
         p.to_path_buf()
     }
     /// Junctions need no special permission, unlike symbolic links.
+    #[cfg(unix)]
     pub fn junction(link: &Path, target: &Path) {
-        let s = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+    #[cfg(windows)]
+    pub fn junction(link: &Path, target: &Path) {
+        let s = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
         assert!(s.status.success(), "{}", String::from_utf8_lossy(&s.stderr));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn invalid_unix_paths_are_rejected() {
+        for p in ["", "relative", "./a", "/a/../b", "/a/./b", "/a//b", "/a/", "/a\0b", "/a\nb", "~/a", r"C:\a"] {
+            assert!(matches!(check_syntax(Path::new(p)), Err(Error::Unsafe(_))), "{p:?} must be refused");
+        }
+        assert!(check_syntax(Path::new("/home/me/.cache/a b: c*.tmp")).is_ok());
+        assert_eq!(is_inside(Path::new("/Home/me"), Path::new("/home")), cfg!(target_os = "macos"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_real_folders_are_private_ones() {
+        let d = KnownDirs::from_env().unwrap();
+        assert!(is_inside(&d.local, &d.profile) && is_inside(&d.roaming, &d.profile) && !d.temp.starts_with("/tmp"));
+        for r in ["/", "/tmp", "/var/tmp", "/usr/share", "/etc"] {
+            assert!(check_root(Path::new(r), &d).is_err(), "{r}");
+        }
+    }
+
+    #[cfg(windows)]
     #[test]
     fn invalid_paths_are_rejected() {
         for p in [
@@ -276,7 +354,7 @@ pub mod tests {
     #[test]
     fn an_ordinary_cache_file_is_accepted() {
         let (_t, d) = sandbox();
-        let root = d.local.join(r"App\Cache");
+        let root = d.local.join(rel(r"App\Cache"));
         let f = file(&root.join("f_0001"), 10);
         assert_eq!(check_file(&f, &root, &d, true).unwrap().size, 10);
     }
@@ -284,13 +362,11 @@ pub mod tests {
     #[test]
     fn protected_and_broad_roots_cannot_be_cleaned() {
         let (_t, d) = sandbox();
-        for r in
-            [d.profile.clone(), d.profile.join("Documents"), d.local.clone(), d.roaming.clone(), PathBuf::from(r"C:\"), PathBuf::from(r"C:\Windows\Temp"), PathBuf::from(r"C:\Program Files\X\Cache")]
-        {
+        for r in [d.profile.clone(), d.profile.join("Documents"), d.local.clone(), d.roaming.clone(), rel(r"C:\"), rel(r"C:\Windows\Temp"), rel(r"C:\Program Files\X\Cache")] {
             assert!(check_root(&r, &d).is_err(), "{}", r.display());
         }
         for n in [r"Game\Saves", r"Game\mods", r"App\Backups", r"Google Drive\Cache"] {
-            let r = d.local.join(n);
+            let r = d.local.join(rel(n));
             fs::create_dir_all(&r).unwrap();
             assert!(check_root(&r, &d).is_err(), "{n}");
         }
@@ -303,7 +379,7 @@ pub mod tests {
     fn personal_files_in_temporary_folders_are_refused() {
         let (_t, d) = sandbox();
         for n in ["thesis.docx", "photo.JPG", "game.sav", "work.zip", r"Documents\a.tmp", r"saves\slot1.tmp", r"repo\.git\objects\ab"] {
-            let f = file(&d.temp.join(n), 1);
+            let f = file(&d.temp.join(rel(n)), 1);
             assert!(check_file(&f, &d.temp, &d, false).is_err(), "{n}");
         }
         assert!(check_file(&file(&d.temp.join("a.tmp"), 1), &d.temp, &d, false).is_ok());
@@ -312,10 +388,10 @@ pub mod tests {
     #[test]
     fn files_outside_the_root_are_refused() {
         let (_t, d) = sandbox();
-        let root = d.local.join(r"App\Cache");
-        let sibling = file(&d.local.join(r"App\Cache2\x"), 1);
+        let root = d.local.join(rel(r"App\Cache"));
+        let sibling = file(&d.local.join(rel(r"App\Cache2\x")), 1);
         assert!(check_file(&sibling, &root, &d, true).is_err(), "a shared name prefix is not containment");
-        assert!(check_file(&root.join(r"..\..\..\..\Documents\a"), &root, &d, true).is_err());
+        assert!(check_file(&root.join(rel(r"..\..\..\..\Documents\a")), &root, &d, true).is_err());
         assert!(check_file(&root, &root, &d, true).is_err(), "the root itself is never an item");
     }
 
@@ -324,29 +400,33 @@ pub mod tests {
         let (_t, d) = sandbox();
         let docs = d.profile.join("Documents");
         let secret = file(&docs.join("data"), 5);
-        let root = d.local.join(r"App\Cache");
+        let root = d.local.join(rel(r"App\Cache"));
         junction(&root.join("link"), &docs);
-        assert!(check_file(&root.join(r"link\data"), &root, &d, true).is_err());
+        assert!(check_file(&root.join(rel(r"link\data")), &root, &d, true).is_err());
         assert!(check_file(&root.join("link"), &root, &d, true).is_err(), "the junction itself is not removed either");
         // A junction in place of the cache folder.
-        let fake = d.local.join(r"App\Fake");
+        let fake = d.local.join(rel(r"App\Fake"));
         junction(&fake, &docs);
         assert!(check_root(&fake, &d).is_err());
         // A junction higher up.
         junction(&d.local.join("Moved"), &d.profile);
-        assert!(check_root(&d.local.join(r"Moved\Documents"), &d).is_err());
+        assert!(check_root(&d.local.join(rel(r"Moved\Documents")), &d).is_err());
         fs::create_dir_all(d.profile.join("Stuff")).unwrap();
-        assert!(check_root(&d.local.join(r"Moved\Stuff"), &d).is_err());
+        assert!(check_root(&d.local.join(rel(r"Moved\Stuff")), &d).is_err());
         assert!(secret.exists());
     }
 
     #[test]
     fn symbolic_links_to_files_are_refused() {
         let (_t, d) = sandbox();
-        let target = file(&d.profile.join(r"Documents\t"), 1);
+        let target = file(&d.profile.join(rel(r"Documents\t")), 1);
         let link = d.temp.join("l.tmp");
         // Creating symbolic links needs Developer Mode or elevation.
-        match std::os::windows::fs::symlink_file(&target, &link) {
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&target, &link);
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&target, &link);
+        match made {
             Ok(()) => assert!(check_file(&link, &d.temp, &d, false).is_err()),
             Err(e) => eprintln!("symbolic link not created ({e}); junction tests cover the same check"),
         }

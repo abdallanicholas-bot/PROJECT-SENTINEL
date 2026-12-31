@@ -7,6 +7,7 @@ import { api } from '../lib/api'
 import { bytes, duration, percent, rate, share } from '../lib/format'
 import { useQuery } from '../lib/hooks'
 import { useApp } from '../lib/settings'
+import { SYSTEM, WINDOWS } from '../lib/platform'
 import type { ProcessPoint, SystemSample } from '../lib/types'
 
 type Range = 'live' | '1' | '6' | '24' | '168'
@@ -96,10 +97,10 @@ export function Performance() {
         <div className="grid gap-4 lg:grid-cols-2">
           <TimeChart title="CPU" rows={rows} series={CPU} format={percent} max={100} limit={{ value: t.cpuPct, label: 'Limit' }} />
           <TimeChart title="Memory" note="Commit charge is memory promised to programs. Programs fail when it reaches its limit." rows={rows} series={MEMORY} format={percent} max={100} limit={{ value: t.memPct, label: 'Limit' }} />
-          <TimeChart title="Disk activity" note="Share of time the drives were busy." rows={rows} series={DISK} format={percent} max={100} limit={{ value: t.diskPct, label: 'Limit' }} empty="Windows does not provide this counter on this computer." />
+          <TimeChart title="Disk activity" note="Share of time the drives were busy." rows={rows} series={DISK} format={percent} max={100} limit={{ value: t.diskPct, label: 'Limit' }} empty={`${SYSTEM} does not provide this value on this computer.`} />
           <TimeChart title="Disk throughput" rows={rows} series={DISK_RATE} format={rate} />
           <TimeChart title="Network" rows={rows} series={NETWORK} format={rate} />
-          <TimeChart title="GPU" note="The busiest graphics engine." rows={rows} series={GPU} format={percent} max={100} empty="Windows does not provide GPU counters on this computer." />
+          <TimeChart title="GPU" note="The busiest graphics engine." rows={rows} series={GPU} format={percent} max={100} empty={`${SYSTEM} does not provide this value on this computer.`} />
         </div>
       </State>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -131,7 +132,7 @@ export function Performance() {
                   ['Processor', specs.data.cpuModel],
                   ['Cores', `${specs.data.physicalCores} physical, ${specs.data.logicalCores} logical`],
                   ['Memory', bytes(specs.data.memTotal)],
-                  ['Windows', `${specs.data.os} (build ${specs.data.osBuild})`],
+                  [SYSTEM, `${specs.data.os} (${WINDOWS ? 'build' : 'kernel'} ${specs.data.osBuild})`],
                   last && ['Running for', duration(last.uptimeS)],
                 ]}
               />

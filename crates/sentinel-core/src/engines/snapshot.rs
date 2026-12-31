@@ -84,7 +84,7 @@ pub fn hardware(h: &Hardware, s: &SystemSpecs) -> Section {
 
 pub fn windows(h: &Hardware, s: &SystemSpecs, config: &[(String, String)]) -> Section {
     let mut out: Section = config.iter().cloned().collect();
-    out.insert("Windows version".into(), format!("{} {}", s.os, s.os_build));
+    out.insert(format!("{} version", crate::platform::NAME), format!("{} {}", s.os, s.os_build));
     out.extend(h.security.iter().map(|p| (p.name.clone(), p.detail.clone())));
     out
 }
@@ -144,9 +144,14 @@ pub fn compare(old: &Snapshot, new: &Snapshot) -> Vec<Difference> {
         for (k, v) in a {
             match b.get(k) {
                 None => out.push(Difference { section: name.clone(), item: k.clone(), change: "removed", before: Some(v.clone()), after: None, restore: None }),
-                Some(w) if w != v => {
-                    out.push(Difference { section: name.clone(), item: k.clone(), change: "modified", before: Some(v.clone()), after: Some(w.clone()), restore: restore(name, k, v, w) })
-                }
+                Some(w) if w != v => out.push(Difference {
+                    section: name.clone(),
+                    item: k.clone(),
+                    change: "modified",
+                    before: Some(v.clone()),
+                    after: Some(w.clone()),
+                    restore: restore(name, k, v, w).filter(|r| crate::actions::supported(r.id())),
+                }),
                 _ => {}
             }
         }

@@ -3,17 +3,48 @@ use super::{cleanup::hash, safety::is_link};
 use crate::{db::SizePoint, engines::performance::regression, model::*};
 use rayon::prelude::*;
 use serde::Serialize;
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
 use std::{
     collections::HashMap,
     fs,
-    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::UNIX_EPOCH,
 };
 
 /// Offline or recall-on-access: reading such a file would download it from the cloud.
-const CLOUD: u32 = 0x1000 | 0x0004_0000 | 0x0040_0000;
+fn online_only(m: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    return m.file_attributes() & (0x1000 | 0x0004_0000 | 0x0040_0000) != 0;
+    #[cfg(target_os = "macos")]
+    return std::os::macos::fs::MetadataExt::st_flags(m) & 0x4000_0000 != 0;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return m.len() == u64::MAX;
+}
+
+/// What a file takes up. Disk images of virtual machines are often far larger on paper than on the drive.
+fn space(m: &fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        let used = std::os::unix::fs::MetadataExt::blocks(m) * 512;
+        // Zero can also mean that the system has not decided yet where to put a new file.
+        if used > 0 && used < m.len() {
+            return used;
+        }
+    }
+    m.len()
+}
+
+/// Places that show other drives, other file systems or the kernel. Choosing one of them as the start still scans it.
+const ELSEWHERE: &[&str] = if cfg!(target_os = "macos") {
+    &["/System/Volumes", "/Volumes", "/dev"]
+} else if cfg!(unix) {
+    &["/proc", "/sys", "/dev", "/run", "/snap", "/var/lib/snapd/snap", "/media", "/mnt"]
+} else {
+    &[]
+};
+
 const KEEP_CHILDREN: usize = 40;
 const KEEP_FILES: usize = 200;
 const DUP_MIN: u64 = 1024 * 1024;
@@ -139,17 +170,20 @@ fn walk(dir: &Path, depth: u32, pr: &Progress, log_before: Millis) -> Partial {
             pr.unreadable.fetch_add(1, Ordering::Relaxed);
             continue;
         };
-        let cloud = m.file_attributes() & CLOUD != 0;
+        let cloud = online_only(&m);
         if is_link(&m) && !cloud {
             pr.links.fetch_add(1, Ordering::Relaxed);
             continue;
         }
         if m.is_dir() {
-            subs.push(e.path());
+            let sub = e.path();
+            if !ELSEWHERE.iter().any(|s| sub == Path::new(s)) {
+                subs.push(sub);
+            }
             continue;
         }
         // Online-only files take up no space here.
-        let size = if cloud { 0 } else { m.len() };
+        let size = if cloud { 0 } else { space(&m) };
         let fp = e.path();
         p.node.files += 1;
         p.node.size += size;
@@ -399,7 +433,7 @@ pub fn low_space(v: &VolumeInfo, limit_pct: f32) -> Option<Finding> {
         Finding::new(format!("storage:low:{}", v.mount), Module::Storage, "low_space", format!("Drive {} is almost full", v.mount.trim_end_matches('\\')))
             .explain(
                 format!("{} of {} is free ({free:.0}%).", bytes(v.free as f64), bytes(v.total as f64)),
-                "Windows needs free space for updates, virtual memory and temporary files. A full drive can cause errors and slow the computer down.",
+                &format!("{} needs free space for updates, virtual memory and temporary files. A full drive can cause errors and slow the computer down.", crate::platform::NAME),
             )
             .evidence(vec![format!("Free: {}", bytes(v.free as f64)), format!("Your warning limit: {limit_pct:.0}% free")])
             .rate(sev, Confidence::High, Basis::Observed, 0.8)
@@ -416,8 +450,8 @@ mod tests {
     fn sizes_add_up_and_links_are_not_followed() {
         let (_t, d) = sandbox();
         let root = d.profile.join("data");
-        file(&root.join(r"a\big.bin"), 3 * M);
-        file(&root.join(r"a\deep\x.log"), 2 * M);
+        file(&root.join(rel(r"a\big.bin")), 3 * M);
+        file(&root.join(rel(r"a\deep\x.log")), 2 * M);
         file(&root.join("small.txt"), 10);
         junction(&root.join("loop"), &root);
         let pr = Progress::default();
@@ -449,7 +483,7 @@ mod tests {
     #[test]
     fn cancelling_stops_the_scan() {
         let (_t, d) = sandbox();
-        file(&d.profile.join(r"data\a.bin"), 10);
+        file(&d.profile.join(rel(r"data\a.bin")), 10);
         let pr = Progress::default();
         pr.cancel.store(true, Ordering::Relaxed);
         let r = scan(&d.profile, &[], &[], 30, true, &pr);

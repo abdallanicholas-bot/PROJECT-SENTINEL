@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react'
 import { TimeChart, type Series } from '../components/Chart'
-import { WindowsSettings } from '../components/shared'
+import { SystemSettings } from '../components/shared'
 import { Table, type Column } from '../components/Table'
 import { Button, Card, Empty, Facts, Notice, Page, Select, State, Tabs, Tag } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bytes, dateTime, duration, percent, plural } from '../lib/format'
 import { useAction, useQuery } from '../lib/hooks'
+import { SYSTEM, WINDOWS } from '../lib/platform'
 import type { HealthCategory, HealthDay, LogEvent, SystemHealth } from '../lib/types'
 
-const CATEGORY: Record<string, string> = { app_crash: 'Program crashes', app_hang: 'Programs that stopped responding', shutdown: 'Unexpected shutdowns', blue_screen: 'Blue screens', service: 'Services', hardware: 'Hardware errors', driver: 'Drivers', drive: 'Drives', update: 'Windows updates' }
+const CATEGORY: Record<string, string> = { app_crash: 'Program crashes', app_hang: 'Programs that stopped responding', shutdown: 'Unexpected shutdowns', blue_screen: WINDOWS ? 'Blue screens' : 'System crashes', ...(WINDOWS ? {} : { memory: 'Memory was full' }), service: 'Services', hardware: 'Hardware errors', driver: 'Drivers', drive: 'Drives', update: 'System updates' }
 const DRIVE = { healthy: ['good', 'Healthy'], warning: ['warning', 'Warning'], critical: ['critical', 'Critical'], unknown: ['plain', 'Unknown'], unsupported: ['plain', 'Not supported'] } as const
 const PROTECT = { on: ['good', 'On'], off: ['critical', 'Off'], attention: ['warning', 'Needs attention'], unknown: ['plain', 'Unknown'] } as const
 
@@ -73,12 +74,12 @@ function Hardware({ d }: { d: SystemHealth }) {
         />
       </section>
       <section>
-        <h3 className="mb-2 text-[13px] font-semibold">Windows</h3>
+        <h3 className="mb-2 text-[13px] font-semibold">{SYSTEM}</h3>
         <Facts
           items={[
             ['Edition', d.specs.os],
             ['Version', h.release],
-            ['Build', d.specs.osBuild],
+            [WINDOWS ? 'Build' : 'Kernel', d.specs.osBuild],
             ['Architecture', d.specs.arch],
             ['Running for', d.uptime ? duration(d.uptime) : null],
             ['Last installed update', h.lastUpdate ? `${h.lastUpdate[0]} on ${h.lastUpdate[1]}` : null],
@@ -100,7 +101,7 @@ function Hardware({ d }: { d: SystemHealth }) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-muted">This is the state that Windows reports for each drive. Drives can fail without a warning, so keep a backup.</p>
+        <p className="mt-2 text-xs text-muted">This is the state that {SYSTEM} reports for each drive. Drives can fail without a warning, so keep a backup.</p>
       </section>
       <section>
         <h3 className="mb-2 text-[13px] font-semibold">Protection</h3>
@@ -145,7 +146,7 @@ export function Health() {
       intro={d && (d.current.score == null ? 'There is not enough data for a score yet.' : `Health ${d.current.score} of 100. ${change ?? ''}`)}
       actions={
         <>
-          <WindowsSettings page="update">Windows Update</WindowsSettings>
+          <SystemSettings page="update">Windows Update</SystemSettings>
           <Button busy={!!busy} onClick={refresh}>
             Read again
           </Button>
@@ -162,7 +163,7 @@ export function Health() {
               onChange={setTab}
               tabs={[
                 ['score', 'Score'],
-                ['computer', 'Hardware and Windows'],
+                ['computer', `Hardware and ${SYSTEM}`],
                 ['log', `Reliability${d.log ? ` (${d.log.length})` : ''}`],
               ]}
             />
@@ -186,8 +187,8 @@ export function Health() {
                     {plural(log.length, 'event')} in the last {d.logDays} days
                   </span>
                 </div>
-                {d.log ? <Table label="Reliability events" columns={EVENTS} rows={log} rowKey={(e) => `${e.ts}${e.eventId}${e.title}${d.log!.indexOf(e)}`} sort={{ key: 'when', desc: true }} empty="Windows recorded nothing of this kind." page={50} /> : <Empty>The event log of Windows could not be read.</Empty>}
-                <p className="mt-3 text-xs text-muted">From the System and Application logs of Windows, at most 400 entries of each kind. A single event is usually harmless. Many of the same kind are worth a look.</p>
+                {d.log ? <Table label="Reliability events" columns={EVENTS} rows={log} rowKey={(e) => `${e.ts}${e.eventId}${e.title}${d.log!.indexOf(e)}`} sort={{ key: 'when', desc: true }} empty={`${SYSTEM} recorded nothing of this kind.`} page={50} /> : <Empty>The records of {SYSTEM} could not be read.</Empty>}
+                <p className="mt-3 text-xs text-muted">From {WINDOWS ? 'the System and Application logs of Windows' : SYSTEM === 'macOS' ? 'the crash reports and records of macOS' : 'the system journal'}, at most 400 entries of each kind. A single event is usually harmless. Many of the same kind are worth a look.</p>
               </>
             )}
             {d.hardware && tab === 'computer' && <p className="mt-4 text-xs text-muted">Hardware read {ago(d.hardware.readAt).toLowerCase()}.</p>}

@@ -143,6 +143,10 @@ const UNSUPPORTED: &[(&str, &str, &str)] = &[
 ];
 
 pub fn unsupported(app: &Application) -> Option<&'static str> {
+    // A distribution can support a version for longer than its vendor, and QuickTime Player is part of macOS.
+    if app.source == "package" || cfg!(unix) && app.system_component {
+        return None;
+    }
     let n = app.name.to_lowercase();
     let v = app.version.as_deref().unwrap_or("");
     UNSUPPORTED.iter().find(|(name, ver, _)| starts_with_word(&n, name) && v.starts_with(ver)).map(|u| u.2)
@@ -177,6 +181,15 @@ impl ProductMatch {
     }
 }
 
+/// The download page for this system.
+fn page(url: &'static str) -> &'static str {
+    match url {
+        _ if cfg!(windows) => url,
+        "https://git-scm.com/download/win" => "https://git-scm.com/downloads",
+        u => u.trim_end_matches("windows/"),
+    }
+}
+
 pub fn identify(app: &Application) -> Option<ProductMatch> {
     // Parts of Sentinel itself are known exactly, so nothing has to be matched by name.
     let part = |v: &str, p: &str, confidence, reason: &str, url: &str| ProductMatch { vendor: v.into(), product: p.into(), confidence, reason: reason.into(), url: Some(url.into()), also: vec![] };
@@ -201,6 +214,10 @@ pub fn identify(app: &Application) -> Option<ProductMatch> {
         }
         _ => {}
     }
+    // Distributions repair their packages without raising the version, so the version says nothing about what is fixed.
+    if app.source == "package" {
+        return None;
+    }
     let name = app.name.to_lowercase();
     let publisher = app.publisher.as_deref().unwrap_or("").to_lowercase();
     for p in PRODUCTS {
@@ -216,7 +233,7 @@ pub fn identify(app: &Application) -> Option<ProductMatch> {
             (Confidence::Low, "The product name matches, but the publisher is different.")
         };
         let also = ALSO.iter().filter(|(of, ..)| *of == p.product).map(|(_, v, p)| (v.to_string(), p.to_string())).collect();
-        return Some(ProductMatch { vendor: p.vendor.into(), product: p.product.into(), confidence, reason: reason.into(), url: Some(p.url.into()), also });
+        return Some(ProductMatch { vendor: p.vendor.into(), product: p.product.into(), confidence, reason: reason.into(), url: Some(page(p.url).into()), also });
     }
     None
 }
@@ -230,6 +247,8 @@ pub fn comparable_version(pm: &ProductMatch, app: &Application) -> Option<String
         // AnyDesk registers "ad 9.0.4".
         return Some(v.trim().trim_start_matches("ad ").to_string());
     }
+    // Zoom for Mac adds its build in brackets: 6.4.5 (12345).
+    let v = if cfg!(unix) { v.split(" (").next().unwrap_or(v) } else { v };
     Some(match (pm.product.as_str(), number(0), number(1), number(2)) {
         // 159.1.101.68 is Brave 1.101.68 on Chromium 159.
         ("browser", Some(chromium), Some(_), Some(_)) if parts.len() == 4 && chromium >= 50 => parts[1..].join("."),
@@ -430,13 +449,23 @@ pub struct Affected {
     pub range: String,
 }
 
-const OTHER_PLATFORMS: &[&str] = &["android", "iphone_os", "ipados", "macos", "mac_os", "mac_os_x", "linux", "linux_kernel", "wordpress", "chrome", "node.js"];
+/// How records name the system that this program runs on, and the other ones.
+const THIS_PLATFORM: &[&str] = if cfg!(windows) {
+    &["windows"]
+} else if cfg!(target_os = "macos") {
+    &["macos", "mac_os", "mac_os_x"]
+} else {
+    &["linux", "linux_kernel"]
+};
+const PLATFORMS: &[&str] = &["android", "iphone_os", "ipados", "macos", "mac_os", "mac_os_x", "linux", "linux_kernel", "windows", "wordpress", "chrome", "node.js"];
 
-/// Records for the Android, iOS, macOS or Linux edition do not apply here.
+/// Records for the edition of another system do not apply here.
 fn relevant<'a>(cve: &'a Cve, product: &'a ProductMatch) -> impl Iterator<Item = &'a AffectedRange> {
-    cve.ranges
-        .iter()
-        .filter(|r| product.covers(r) && !r.target.as_deref().is_some_and(|t| OTHER_PLATFORMS.contains(&t)) && (r.platforms.is_empty() || r.platforms.iter().any(|p| p.starts_with("windows"))))
+    cve.ranges.iter().filter(|r| {
+        product.covers(r)
+            && !r.target.as_deref().is_some_and(|t| PLATFORMS.contains(&t) && !THIS_PLATFORM.contains(&t))
+            && (r.platforms.is_empty() || r.platforms.iter().any(|p| THIS_PLATFORM.iter().any(|t| p.starts_with(t))))
+    })
 }
 
 /// True when a record states its versions in a form that cannot be compared with the installed one, e.g. as dates.
@@ -624,7 +653,12 @@ pub fn http_agent() -> ureq::Agent {
         .max_redirects(3)
         // Generic on purpose: nothing about the user or computer is sent.
         .user_agent("ProjectSentinel/1.0")
-        .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(if cfg!(windows) { ureq::tls::TlsProvider::NativeTls } else { ureq::tls::TlsProvider::Rustls })
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                .build(),
+        )
         .build()
         .new_agent()
 }

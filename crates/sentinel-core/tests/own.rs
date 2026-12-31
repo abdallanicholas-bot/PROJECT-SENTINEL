@@ -17,16 +17,32 @@ use sentinel_core::{
     storage::safety::KnownDirs,
 };
 use serde_json::{json, Value};
+#[cfg(target_os = "macos")]
+use std::os::darwin::fs::FileTimesExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileTimesExt;
 use std::{
     fs,
-    os::windows::fs::FileTimesExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime},
 };
 
-const WEBVIEW: &str = r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.1.2\msedgewebview2.exe";
+const WEBVIEW: &str =
+    if cfg!(windows) { r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.1.2\msedgewebview2.exe" } else { "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess" };
+/// Folders below the profile: an ordinary installation, and one inside files that may be cleaned.
+const INSTALLED: &str = r"AppData\Local\Project Sentinel";
+const IN_JUNK: &str = if cfg!(windows) { r"AppData\Local\Temp\portable" } else { "AppData/Local/pip/http-v2/portable" };
+const RULE: &str = if cfg!(windows) { "temp" } else { "pip-http" };
 const ME: u32 = 500;
+
+/// The tests name places the way of Windows. On Linux and macOS these are the ones with the same meaning.
+fn os(p: &str) -> String {
+    if cfg!(windows) {
+        return p.into();
+    }
+    p.replace(r"C:\Windows\", "/usr/libexec/").replace(r"C:\Program Files\", "/opt/").replace(r"C:\", "/").replace('\\', "/")
+}
 
 struct Nvd;
 impl NvdSource for Nvd {
@@ -53,14 +69,17 @@ struct Pc {
 }
 
 fn process(pid: u32, ppid: Option<u32>, exe: &str) -> ProcessInfo {
-    ProcessInfo { pid, ppid, name: exe.rsplit('\\').next().unwrap().into(), exe: Some(exe.into()), mem: 40 << 20, cpu: 1.0, start_time: 1_000, status: "Running".into(), ..Default::default() }
+    ProcessInfo { pid, ppid, name: exe.rsplit(['\\', '/']).next().unwrap().into(), exe: Some(exe.into()), mem: 40 << 20, cpu: 1.0, start_time: 1_000, status: "Running".into(), ..Default::default() }
 }
 
 fn write(p: &Path, text: &str) -> String {
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, text).unwrap();
     let t = SystemTime::now() - Duration::from_secs(60 * 86_400);
-    fs::File::options().write(true).open(p).unwrap().set_times(fs::FileTimes::new().set_modified(t).set_created(t)).unwrap();
+    let times = fs::FileTimes::new().set_modified(t);
+    #[cfg(not(target_os = "linux"))]
+    let times = times.set_created(t);
+    fs::File::options().write(true).open(p).unwrap().set_times(times).unwrap();
     p.to_string_lossy().into_owned()
 }
 
@@ -68,11 +87,11 @@ fn write(p: &Path, text: &str) -> String {
 fn pc(folder: &str) -> Pc {
     let t = tempfile::tempdir().unwrap();
     let base = PathBuf::from(fs::canonicalize(t.path()).unwrap().to_string_lossy().trim_start_matches(r"\\?\")).join("home");
-    let dirs = KnownDirs { local: base.join(r"AppData\Local"), roaming: base.join(r"AppData\Roaming"), temp: base.join(r"AppData\Local\Temp"), profile: base.clone(), protected: vec![] };
+    let dirs = KnownDirs { local: base.join(os(r"AppData\Local")), roaming: base.join(os(r"AppData\Roaming")), temp: base.join(os(r"AppData\Local\Temp")), profile: base.clone(), protected: vec![] };
     for p in [&dirs.temp, &dirs.roaming] {
         fs::create_dir_all(p).unwrap();
     }
-    let exe = base.join(folder).join("project-sentinel.exe");
+    let exe = base.join(os(folder)).join("project-sentinel.exe");
     let path = write(&exe, "the real program");
     let data = dirs.local.join("ProjectSentinel");
     fs::create_dir_all(&data).unwrap();
@@ -94,7 +113,7 @@ fn pc(folder: &str) -> Pc {
         ..Default::default()
     };
     let mut state = MockState {
-        processes: vec![process(100, None, r"C:\Windows\explorer.exe"), process(ME, Some(100), &path), process(501, Some(ME), WEBVIEW), process(502, Some(501), WEBVIEW)],
+        processes: vec![process(100, None, &os(r"C:\Windows\explorer.exe")), process(ME, Some(100), &path), process(501, Some(ME), WEBVIEW), process(502, Some(501), WEBVIEW)],
         apps: vec![app, web],
         signature: Some(Signature { status: "unsigned".into(), ..Default::default() }),
         ..Default::default()
@@ -135,7 +154,7 @@ fn a_running_sentinel_is_not_flagged_even_from_the_downloads_folder() {
 #[test]
 fn an_unknown_program_in_the_same_place_is_still_flagged() {
     let p = pc("Downloads");
-    let other = write(&p.dirs.profile.join(r"Downloads\tool.exe"), "unknown");
+    let other = write(&p.dirs.profile.join(os(r"Downloads\tool.exe")), "unknown");
     p.sys.0.lock().processes.push(process(700, Some(100), &other));
     p.engine.tick_processes();
     p.engine.tick_behavior();
@@ -144,7 +163,7 @@ fn an_unknown_program_in_the_same_place_is_still_flagged() {
 
 #[test]
 fn its_startup_entry_is_identified_and_not_a_warning() {
-    let p = pc(r"AppData\Local\Project Sentinel");
+    let p = pc(INSTALLED);
     let exe = p.exe.to_string_lossy().into_owned();
     let entry = |name: &str, exe: String| StartupEntry { name: name.into(), command: exe.clone(), location: "Registry: current user".into(), exe: Some(exe), enabled: Some(true) };
     p.sys.0.lock().startup = vec![entry("Project Sentinel", exe)];
@@ -161,7 +180,7 @@ fn its_startup_entry_is_identified_and_not_a_warning() {
 
 #[test]
 fn its_own_connections_are_listed_but_not_announced() {
-    let p = pc(r"AppData\Local\Project Sentinel");
+    let p = pc(INSTALLED);
     p.sys.0.lock().connections = vec![connection(ME)];
     p.engine.tick_network();
     assert_eq!(p.engine.connections(false).unwrap().len(), 1, "nothing is hidden");
@@ -173,15 +192,15 @@ fn its_own_connections_are_listed_but_not_announced() {
 
 #[test]
 fn its_files_are_neither_leftovers_nor_cleanup_candidates() {
-    let p = pc(r"AppData\Local\Temp\portable");
-    write(&p.dirs.local.join(r"ProjectSentinel\big.bin"), &"x".repeat(11 << 20));
-    write(&p.dirs.local.join(r"ProjectSentinelOld\big.bin"), &"x".repeat(11 << 20));
-    let junk = write(&p.dirs.temp.join("junk.tmp"), "junk");
+    let p = pc(IN_JUNK);
+    write(&p.dirs.local.join(os(r"ProjectSentinel\big.bin")), &"x".repeat(11 << 20));
+    write(&p.dirs.local.join(os(r"ProjectSentinelOld\big.bin")), &"x".repeat(11 << 20));
+    let junk = write(&p.exe.parent().unwrap().with_file_name("junk.tmp"), "junk");
     // Even without the registration of an installer.
     p.sys.0.lock().apps.clear();
     p.engine.refresh_inventory();
     p.engine.cleanup_candidates().unwrap();
-    let plan = p.engine.cleanup_plan(&["temp".into()]).unwrap();
+    let plan = p.engine.cleanup_plan(&[RULE.into()]).unwrap();
     let paths: Vec<String> = plan.items.iter().map(|i| i.path.clone()).collect();
     assert_eq!(paths, [junk], "the program itself is in the temporary folder and stays out of the plan");
 
@@ -193,7 +212,7 @@ fn its_files_are_neither_leftovers_nor_cleanup_candidates() {
 
 #[test]
 fn its_resource_use_stays_visible_and_includes_the_web_view() {
-    let p = pc(r"AppData\Local\Project Sentinel");
+    let p = pc(INSTALLED);
     let mine: Vec<ProcessInfo> = p.engine.processes().into_iter().filter(|p| p.app_key == INSTALL_KEY).collect();
     assert_eq!(mine.iter().map(|p| p.pid).collect::<Vec<_>>(), [ME, 501, 502]);
     let c = p.engine.own_components();
@@ -203,8 +222,8 @@ fn its_resource_use_stays_visible_and_includes_the_web_view() {
 
 #[test]
 fn its_repeated_crashes_are_reported() {
-    let p = pc(r"AppData\Local\Project Sentinel");
-    let copy = write(&p.dirs.profile.join(r"portable\sentinel.exe"), "the real program");
+    let p = pc(INSTALLED);
+    let copy = write(&p.dirs.profile.join(os(r"portable\sentinel.exe")), "the real program");
     let base = p.sys.0.lock().processes.clone();
     let ago = |s: i64| (now_ms() / 1000 - s) as u64;
     for i in 0..8 {
@@ -219,7 +238,7 @@ fn its_repeated_crashes_are_reported() {
 
 #[test]
 fn programs_that_only_use_the_name_are_judged_like_any_other() {
-    let p = pc(r"AppData\Local\Project Sentinel");
+    let p = pc(INSTALLED);
     let fakes: Vec<String> = ["project-sentinel.exe", "Sentinel.exe", "Project Sentinel.exe"].iter().map(|n| write(&p.dirs.temp.join(n), &format!("renamed {n}"))).collect();
     {
         let mut s = p.sys.0.lock();
@@ -237,7 +256,7 @@ fn programs_that_only_use_the_name_are_judged_like_any_other() {
 
 #[test]
 fn a_changed_program_file_raises_an_integrity_warning() {
-    let p = pc(r"AppData\Local\Project Sentinel");
+    let p = pc(INSTALLED);
     fs::write(&p.exe, "tampered").unwrap();
     p.engine.tick_behavior();
     let f = open(&p.engine);
@@ -247,19 +266,21 @@ fn a_changed_program_file_raises_an_integrity_warning() {
 
 #[test]
 fn vulnerable_parts_of_sentinel_are_identified() {
-    let p = pc(r"AppData\Local\Project Sentinel");
+    let p = pc(INSTALLED);
     p.engine.save_settings(Settings { online_lookups: true, ..p.engine.settings() }).unwrap();
     p.engine.update_vulnerabilities(None).unwrap();
     let f = open(&p.engine);
     assert_eq!(f.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["vuln:own:sqlite"]);
     let c = p.engine.own_components();
     let parts: Vec<&str> = c["components"].as_array().unwrap().iter().filter(|c| c["role"] == "dependency").map(|c| c["name"].as_str().unwrap()).collect();
-    assert_eq!(parts, ["SQLite (inside Project Sentinel)", "WebView2 (used by Project Sentinel)"]);
+    let expected = ["SQLite (inside Project Sentinel)", "WebView2 (used by Project Sentinel)"];
+    // Elsewhere the web view belongs to the operating system.
+    assert_eq!(parts, expected[..if cfg!(windows) { 2 } else { 1 }]);
 }
 
 #[test]
 fn its_transparency_report_says_what_it_is() {
-    let p = pc(r"AppData\Local\Project Sentinel");
+    let p = pc(INSTALLED);
     let r = p.engine.app_profile(INSTALL_KEY).unwrap();
     let first = &r["observations"][0];
     assert!(first["text"].as_str().unwrap().starts_with("This is Sentinel itself."));

@@ -35,7 +35,7 @@
     "publisher": "Project Sentinel",
     "copyright": "MIT License",
     "licenseFile": "../LICENSE",
-    "shortDescription": "Explains what your Windows computer is doing.",
+    "shortDescription": "Explains what your computer is doing.",
     "longDescription": "Performance, application security, software updates and storage in one explainable system intelligence application. Everything stays on this computer unless you turn on online lookups.",
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },

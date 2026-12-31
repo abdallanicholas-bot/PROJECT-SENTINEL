@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../lib/api'
 import { ago } from '../lib/format'
 import { useAction, useQuery } from '../lib/hooks'
+import { SYSTEM } from '../lib/platform'
 import { useApp } from '../lib/settings'
 import { ActionButton, WebLink } from './shared'
 import { Button, Card, Checkbox, Notice } from './ui'
@@ -9,9 +10,16 @@ import { Button, Card, Checkbox, Notice } from './ui'
 const RELEASES = 'https://github.com/abdallanicholas-bot/PROJECT-SENTINEL/releases/latest'
 const useUpdate = () => useQuery('sentinel_update', api.sentinelUpdate, { on: ['sentinel_update'] })
 
+const FILES = { Windows: [['Download', 'Setup.exe']], macOS: [['Download', 'Mac.dmg']], Linux: [['Download .deb', 'Linux.deb'], ['Download AppImage', 'Linux.AppImage']] }[SYSTEM]
+const HOW = { Windows: 'Open the downloaded file to update.', macOS: 'Quit Sentinel, open the downloaded file and drag Sentinel to Applications.', Linux: 'Install the .deb file, or replace your AppImage with the new one.' }[SYSTEM]
+
 const GetUpdate = () => (
   <span className="flex flex-wrap gap-2">
-    <WebLink url={`${RELEASES}/download/Project-Sentinel-Setup.exe`}>Download</WebLink>
+    {FILES.map(([label, file]) => (
+      <WebLink key={file} url={`${RELEASES}/download/Project-Sentinel-${file}`}>
+        {label}
+      </WebLink>
+    ))}
     <WebLink url={RELEASES}>What is new</WebLink>
   </span>
 )
@@ -35,7 +43,7 @@ export function UpdateBanner() {
       <div className="px-5 pt-4">
         <Notice>
           <p className="font-medium">Sentinel {u.latest} is available</p>
-          <p className="mb-2 text-muted">You have version {u.current}. The download opens in your browser. Open the downloaded file to update. Your settings and history stay.</p>
+          <p className="mb-2 text-muted">You have version {u.current}. The download opens in your browser. {HOW} Your settings and history stay.</p>
           <span className="flex flex-wrap gap-2">
             <GetUpdate />
             <Button onClick={() => setLater(u.latest!)}>Not now</Button>
@@ -81,7 +89,7 @@ export function UpdateSettings({ onChange }: { onChange: (v: boolean) => void })
         {u?.available && (
           <Notice>
             <p className="mb-2">
-              Version {u.latest} is available. Open the downloaded file to update.
+              Version {u.latest} is available. {HOW}
             </p>
             <GetUpdate />
           </Notice>

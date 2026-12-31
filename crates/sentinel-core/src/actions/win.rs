@@ -2,7 +2,7 @@
 //! Operations that need administrator rights run in a second, short-lived copy of Sentinel that accepts nothing but a [`Privileged`].
 use super::{host::*, *};
 use crate::{
-    collect::{startup, sys::unix_seconds, win::*},
+    collect::{startup, win::*, win_sys::unix_seconds},
     engines::updates,
 };
 use parking_lot::Mutex;

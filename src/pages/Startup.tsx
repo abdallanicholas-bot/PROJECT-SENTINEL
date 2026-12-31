@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { SIGNATURE, WindowsSettings } from '../components/shared'
+import { SIGNATURE, SystemSettings } from '../components/shared'
 import { Table, type Column } from '../components/Table'
 import { Button, Card, Checkbox, Dialog, Facts, Notice, Page, SearchBox, State, Tabs, Tag } from '../components/ui'
 import { useActions } from '../lib/actions'
 import { api } from '../lib/api'
 import { ago, dateTime } from '../lib/format'
 import { go, useQuery } from '../lib/hooks'
+import { SYSTEM, WINDOWS } from '../lib/platform'
 import type { ActionRequest, Change, ManagedEntry, ManagedService, ScheduledTask } from '../lib/types'
 
 const isOn = (e: ManagedEntry) => e.enabled !== false
@@ -39,6 +40,8 @@ const CHANGES: Column<Change>[] = [
   { key: 'detail', label: 'Change', long: true, value: (c) => c.detail },
 ]
 
+const SHOWN = `Sentinel shows this on ${SYSTEM} but does not change it. ${SYSTEM === 'macOS' ? 'You can turn it off under Login Items in System Settings.' : 'You can turn it off in the startup settings of your desktop, or with systemctl if it is a service.'}`
+
 type Item = { kind: 'entry'; e: ManagedEntry } | { kind: 'task'; e: ScheduledTask } | { kind: 'service'; e: ManagedService }
 
 function Detail({ item, onClose }: { item: Item; onClose: () => void }) {
@@ -48,7 +51,8 @@ function Detail({ item, onClose }: { item: Item; onClose: () => void }) {
   let label: string
   let why: ReactNode
   if (item.kind === 'entry') {
-    if (item.e.changeable) request = { action: 'startup.set', location: item.e.location, name: item.e.name, command: item.e.command, enabled: !isOn(item.e) }
+    if (!WINDOWS) why = SHOWN
+    else if (item.e.changeable) request = { action: 'startup.set', location: item.e.location, name: item.e.name, command: item.e.command, enabled: !isOn(item.e) }
     else why = 'Windows runs this entry once and then removes it, so there is no switch for it.'
     label = isOn(item.e) ? 'Stop at startup' : 'Allow at startup'
   } else if (item.kind === 'task') {
@@ -57,7 +61,8 @@ function Detail({ item, onClose }: { item: Item; onClose: () => void }) {
     label = item.e.enabled ? 'Turn off' : 'Turn on'
   } else {
     const automatic = item.e.start !== 'manual'
-    request = { action: 'service.set', name: item.e.name, automatic: !automatic }
+    if (!WINDOWS) why = SHOWN
+    else request = { action: 'service.set', name: item.e.name, automatic: !automatic }
     label = automatic ? 'Start only when needed' : 'Start automatically'
   }
   const file = item.kind === 'service' ? item.e.path : item.e.exe
@@ -103,7 +108,7 @@ function Detail({ item, onClose }: { item: Item; onClose: () => void }) {
           ]}
         />
         {why && <p className="text-[13px] text-muted">{why}</p>}
-        <p className="text-xs text-muted">Sentinel does not show how much an entry slows down startup, because Windows gives no reliable value for it without administrator rights.</p>
+        <p className="text-xs text-muted">Sentinel does not show how much an entry slows down startup, because {SYSTEM} gives no reliable value for it{WINDOWS && ' without administrator rights'}.</p>
       </div>
     </Dialog>
   )
@@ -121,7 +126,7 @@ export function Startup() {
   const t = text.trim().toLowerCase()
   const hit = (...v: (string | null | undefined)[]) => !t || v.some((x) => x?.toLowerCase().includes(t))
   return (
-    <Page title="Startup Manager" intro="Everything Sentinel can find that starts by itself. Turning an entry off keeps it, so you can turn it on again." actions={<WindowsSettings page="startup">Startup apps in Windows</WindowsSettings>}>
+    <Page title="Startup Manager" intro={`Everything Sentinel can find that starts by itself.${WINDOWS ? ' Turning an entry off keeps it, so you can turn it on again.' : ''}`} actions={<SystemSettings page="startup">Startup apps in Windows</SystemSettings>}>
       <Card>
         <Tabs
           label="Startup views"
@@ -129,7 +134,7 @@ export function Startup() {
           onChange={setTab}
           tabs={[
             ['entries', 'Programs'],
-            ['tasks', 'Scheduled tasks'],
+            ...(WINDOWS ? [['tasks', 'Scheduled tasks'] as const] : []),
             ['services', 'Services'],
             ['changes', 'Changes'],
           ]}
@@ -157,9 +162,9 @@ export function Startup() {
         <p className="mt-3 text-xs text-muted">
           {
             {
-              entries: 'Read from the Run and RunOnce keys of the registry and the two Startup folders. Shell extensions, drivers, browser add-ons and Store apps that start in the background are not included.',
+              entries: !WINDOWS ? (SYSTEM === 'macOS' ? 'Read from the launch agents of your account and of the computer. Login items that a program registers in its own bundle are not included, because macOS lists them only in System Settings.' : 'Read from the autostart folders of your account and of the computer, and from your own systemd services.') : 'Read from the Run and RunOnce keys of the registry and the two Startup folders. Shell extensions, drivers, browser add-ons and Store apps that start in the background are not included.',
               tasks: 'Read from the Task Scheduler: tasks that run at sign-in or when Windows starts. Tasks that run at a certain time are not included.',
-              services: 'Services of installed programs. Services that are part of Windows are left out, because Sentinel does not change them.',
+              services: WINDOWS ? 'Services of installed programs. Services that are part of Windows are left out, because Sentinel does not change them.' : `Services that do not come with ${SYSTEM} itself.`,
               changes: 'Entries that were added, removed, turned on or turned off, by you or by a program.',
             }[tab]
           }

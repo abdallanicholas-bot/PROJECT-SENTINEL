@@ -40,7 +40,7 @@ pub fn defaults() -> Vec<Rule> {
         r("storage_free", "A drive is running out of space", 10.0, true, 24),
         r("repeated_crashes", "A program keeps crashing", 3.0, true, 24),
         r("high_memory", "Memory is nearly full", 92.0, true, 6),
-        r("new_startup", "Something new starts with Windows", 1.0, true, 1),
+        r("new_startup", if cfg!(windows) { "Something new starts with Windows" } else { "Something new starts by itself" }, 1.0, true, 1),
         r("update_available", "Updates are available", 1.0, true, 72),
         r("stale_vulnerabilities", "Vulnerability data is old", 14.0, true, 72),
     ]

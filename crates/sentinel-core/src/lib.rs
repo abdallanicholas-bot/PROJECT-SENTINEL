@@ -6,5 +6,6 @@ pub mod engine;
 pub mod engines;
 pub mod error;
 pub mod model;
+pub mod platform;
 pub mod settings;
 pub mod storage;

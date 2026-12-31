@@ -3,13 +3,14 @@ import { SOURCE } from './Security'
 import { ActionHistory } from './ActionCenter'
 import { coverageText, LookupNotice, TaskNotice, VULN_COLUMNS, VulnDialog } from './Vulnerabilities'
 import { RecordDialog } from '../components/ActionDialog'
-import { WebLink, WindowsSettings } from '../components/shared'
+import { WebLink, SystemSettings } from '../components/shared'
 import { Table, type Column } from '../components/Table'
 import { Button, Card, Checkbox, Dialog, Facts, Notice, Page, SearchBox, Section, Select, State, Tabs, Tag } from '../components/ui'
 import { useActions } from '../lib/actions'
 import { api } from '../lib/api'
 import { bytes, dateTime, plural } from '../lib/format'
 import { go, useAction, useQuery } from '../lib/hooks'
+import { PACKAGES, WINDOWS } from '../lib/platform'
 import { useApp } from '../lib/settings'
 import type { ActionRecord, Change, SoftwareItem, VulnMatch } from '../lib/types'
 
@@ -38,14 +39,14 @@ const CHANGES: Column<Change>[] = [
 
 function SoftwareDialog({ s, updatesChecked, vulns, onVuln, onClose }: { s: SoftwareItem; updatesChecked: boolean; vulns: VulnMatch[]; onVuln: (v: VulnMatch) => void; onClose: () => void }) {
   const { start } = useActions()
-  const removable = (s.source === 'desktop' || s.source === 'store') && !s.key.startsWith('own:')
+  const removable = WINDOWS && (s.source === 'desktop' || s.source === 'store') && !s.key.startsWith('own:')
   return (
     <Dialog side title={s.name} onClose={onClose}>
       <Section title="Version and support">
         <Facts
           items={[
             ['Installed', s.versionKnown ? s.version : 'Unknown'],
-            ['Update', s.update ? `${s.update.available}${s.update.certain ? '' : ' (the installed version is uncertain, so it may already be present)'}` : updatesChecked ? 'None listed by Windows Package Manager' : 'Not checked'],
+            ['Update', s.update ? `${s.update.available}${s.update.certain ? '' : ' (the installed version is uncertain, so it may already be present)'}` : updatesChecked ? `None listed by ${PACKAGES.replace('Your', 'your')}` : 'Not checked'],
             ['Support', s.supportNote ?? 'Not known. Sentinel only knows the support dates of a small list of products.'],
             ['Publisher', s.publisher],
             ['Source', SOURCE[s.source]],
@@ -56,22 +57,22 @@ function SoftwareDialog({ s, updatesChecked, vulns, onVuln, onClose }: { s: Soft
           ]}
         />
       </Section>
-      <Section title="Update and remove" note="Sentinel uses Windows Package Manager and the program's own uninstaller. You see and confirm every step first.">
+      <Section title={WINDOWS ? 'Update and remove' : 'Update'} note={WINDOWS ? "Sentinel uses Windows Package Manager and the program's own uninstaller. You see and confirm every step first." : 'Sentinel shows updates here but does not install them.'}>
         <div className="flex flex-wrap items-center gap-2">
-          {s.update && (
+          {WINDOWS && s.update && (
             <Button kind="primary" onClick={() => start({ action: 'software.update', appKey: s.key, version: s.update!.available })}>
               Update to {s.update.available}
             </Button>
           )}
           {removable && <Button onClick={() => start({ action: 'software.uninstall', appKey: s.key })}>Uninstall</Button>}
           {s.vendorUrl && <WebLink url={s.vendorUrl}>Vendor download page</WebLink>}
-          {s.source === 'store' ? <WindowsSettings page="apps">Installed apps</WindowsSettings> : <WindowsSettings page="update">Windows Update</WindowsSettings>}
+          {s.source === 'store' ? <SystemSettings page="apps">Installed apps</SystemSettings> : <SystemSettings page="update">Windows Update</SystemSettings>}
           <Button onClick={() => go('security', { app: s.key })}>Security profile</Button>
         </div>
         {s.update && (
           <div className="mt-3 text-[13px]">
-            <p className="mb-1 text-muted">Or do it yourself in Windows Terminal:</p>
-            <code className="block rounded bg-raised px-3 py-2 font-mono text-xs select-all">winget upgrade --id {s.update.id} --exact</code>
+            <p className="mb-1 text-muted">{WINDOWS ? 'Or do it yourself in Windows Terminal:' : 'To update it, enter this in a terminal:'}</p>
+            <code className="block rounded bg-raised px-3 py-2 font-mono text-xs select-all">{WINDOWS ? `winget upgrade --id ${s.update.id} --exact` : s.source === 'homebrew' ? `brew upgrade ${s.update.id}` : `sudo apt install --only-upgrade ${s.update.id}`}</code>
           </div>
         )}
       </Section>
@@ -112,7 +113,7 @@ export function Software({ params }: { params: URLSearchParams }) {
   const updates = () =>
     run('updates', async () => {
       const n = await api.checkUpdates()
-      setDone(n ? `Windows Package Manager lists ${plural(n, 'update')}.` : 'Windows Package Manager lists no updates.')
+      setDone(`${PACKAGES} lists ${n ? plural(n, 'update') : 'no updates'}.`)
     })
 
   return (
@@ -143,7 +144,7 @@ export function Software({ params }: { params: URLSearchParams }) {
         />
         {tab === 'software' ? (
           <>
-            <p className="py-3 text-xs text-muted">Update list: {checked ? `last checked ${dateTime(checked)}` : 'never checked'}. Programs that Windows Package Manager does not know can have updates that are not listed here.</p>
+            <p className="py-3 text-xs text-muted">Update list: {checked ? `last checked ${dateTime(checked)}` : 'never checked'}. Programs that {PACKAGES.replace('Your', 'your')} does not know can have updates that are not listed here.</p>
             <div className="mb-3 flex flex-wrap items-center gap-3">
               <SearchBox label="Search software" value={text} onChange={setText} />
               <Select

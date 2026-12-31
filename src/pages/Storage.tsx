@@ -1,12 +1,13 @@
 import { ChevronRight, FolderSearch } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Reveal, WindowsSettings } from '../components/shared'
+import { Reveal, SystemSettings } from '../components/shared'
 import { Table, type Column } from '../components/Table'
 import { Button, Card, Checkbox, Dialog, Empty, Facts, Meter, Notice, Page, Section, Select, State, Tabs, Tag } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bytes, count, date, dateTime, plural, share, words } from '../lib/format'
 import { useAction, useQuery, type Query } from '../lib/hooks'
 import { useApp } from '../lib/settings'
+import { WINDOWS } from '../lib/platform'
 import type { Candidate, CleanupResult, DirNode, FileItem, Plan, Quarantine, ScanResult, ScanStatus, VolumeDetail } from '../lib/types'
 
 export function forecastText(v: VolumeDetail): string {
@@ -80,7 +81,7 @@ function Folders({ tree }: { tree: DirNode }) {
         )}
       </ul>
       <div className="mt-3">
-        <Reveal path={node.path} label="Open in Explorer" />
+        <Reveal path={node.path} label={WINDOWS ? 'Open in Explorer' : 'Show in folder'} />
       </div>
     </>
   )
@@ -525,7 +526,7 @@ export function Storage() {
     void volumes.reload()
   }
   return (
-    <Page title="Storage & Cleanup" intro="See what fills your drives and remove what applications can create again. Nothing is removed without a preview and your confirmation." actions={<WindowsSettings page="storage">Windows storage settings</WindowsSettings>}>
+    <Page title="Storage & Cleanup" intro="See what fills your drives and remove what applications can create again. Nothing is removed without a preview and your confirmation." actions={<SystemSettings page="storage">Windows storage settings</SystemSettings>}>
       <State query={volumes}>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {volumes.data?.map(({ volume: v, ...d }) => (

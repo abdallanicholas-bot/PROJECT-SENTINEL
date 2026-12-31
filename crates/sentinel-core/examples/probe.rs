@@ -1,12 +1,12 @@
 //! Prints what the management pages would show for this computer. It only reads.
-use sentinel_core::{actions::win::WindowsHost, collect::windows::WindowsProvider, engine::Engine, engines::vuln::NvdClient};
-use std::{sync::Arc, time::Instant};
+use sentinel_core::{actions, collect, engine::Engine, engines::vuln::NvdClient};
+use std::time::Instant;
 
 fn main() {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("a folder for the database"));
     std::fs::create_dir_all(&dir).unwrap();
-    let e = Engine::new(&dir, Arc::new(WindowsProvider::new().unwrap()), Box::new(NvdClient::default()), None, Box::new(|_, _| {})).unwrap();
-    e.use_host(Arc::new(WindowsHost));
+    let e = Engine::new(&dir, collect::native().unwrap(), Box::new(NvdClient::default()), None, Box::new(|_, _| {})).unwrap();
+    e.use_host(actions::native_host());
     let time = |name: &str, f: &dyn Fn()| {
         let t = Instant::now();
         f();

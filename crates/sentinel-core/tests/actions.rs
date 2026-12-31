@@ -1,4 +1,6 @@
-//! Every action against a pretend computer: what is refused, what is confirmed, what is checked and what is recorded.
+//! Every action against a pretend Windows computer: what is refused, what is confirmed, what is checked and what is recorded.
+//! `unix.rs` has the same for Linux and macOS, which offer fewer actions.
+#![cfg(windows)]
 use parking_lot::Mutex;
 use sentinel_core::{
     actions::{host::*, *},

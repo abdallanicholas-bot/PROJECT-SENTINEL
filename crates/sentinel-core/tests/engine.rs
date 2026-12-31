@@ -11,13 +11,34 @@ use sentinel_core::{
     storage::{cleanup::Confirmation, safety::KnownDirs},
 };
 use serde_json::{json, Value};
+#[cfg(target_os = "macos")]
+use std::os::darwin::fs::FileTimesExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileTimesExt;
 use std::{
     fs,
-    os::windows::fs::FileTimesExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
+
+/// The tests name places the way of Windows. On Linux and macOS these are the ones with the same meaning.
+fn os(p: &str) -> String {
+    if cfg!(windows) {
+        return p.into();
+    }
+    p.replace(r"C:\Windows\", "/usr/libexec/").replace(r"C:\Program Files\", "/opt/").replace(r"C:\", "/").replace('\\', "/")
+}
+
+/// Files that may be cleaned: old temporary files on Windows, and the downloads of pip elsewhere.
+const RULE: &str = if cfg!(windows) { "temp" } else { "pip-http" };
+fn junk(d: &KnownDirs) -> PathBuf {
+    if cfg!(windows) {
+        d.temp.clone()
+    } else {
+        d.local.join("pip/http-v2")
+    }
+}
 
 struct Nvd;
 impl NvdSource for Nvd {
@@ -56,7 +77,7 @@ fn lab() -> Lab {
     let tmp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(tmp.path()).unwrap();
     let base = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\")).join("home");
-    let dirs = KnownDirs { local: base.join(r"AppData\Local"), roaming: base.join(r"AppData\Roaming"), temp: base.join(r"AppData\Local\Temp"), profile: base.clone(), protected: vec![] };
+    let dirs = KnownDirs { local: base.join(os(r"AppData\Local")), roaming: base.join(os(r"AppData\Roaming")), temp: base.join(os(r"AppData\Local\Temp")), profile: base.clone(), protected: vec![] };
     for p in [&dirs.temp, &dirs.roaming, &base.join("Documents")] {
         fs::create_dir_all(p).unwrap();
     }
@@ -64,8 +85,8 @@ fn lab() -> Lab {
     fs::create_dir_all(&data).unwrap();
     let sys = Arc::new(MockProvider(Mutex::new(MockState {
         sample: sample(now_ms(), 20.0),
-        processes: vec![process(100, None, "explorer.exe", r"C:\Windows\explorer.exe"), process(200, Some(100), "7zFM.exe", r"C:\Program Files\7-Zip\7zFM.exe")],
-        volumes: vec![VolumeInfo { mount: r"C:\".into(), label: "System".into(), fs: "NTFS".into(), total: 1_000, free: 500 }],
+        processes: vec![process(100, None, "explorer.exe", &os(r"C:\Windows\explorer.exe")), process(200, Some(100), "7zFM.exe", &os(r"C:\Program Files\7-Zip\7zFM.exe"))],
+        volumes: vec![VolumeInfo { mount: os(r"C:\"), label: "System".into(), fs: "NTFS".into(), total: 1_000, free: 500 }],
         apps: vec![seven_zip("23.01")],
         config: vec![("User Account Control".into(), "On".into())],
         ..Default::default()
@@ -89,7 +110,7 @@ fn seven_zip(version: &str) -> Application {
         name: "7-Zip".into(),
         publisher: Some("Igor Pavlov".into()),
         version: Some(version.into()),
-        install_location: Some(r"C:\Program Files\7-Zip".into()),
+        install_location: Some(os(r"C:\Program Files\7-Zip")),
         source: "desktop".into(),
         ..Default::default()
     }
@@ -119,7 +140,9 @@ fn old_file(p: PathBuf, size: usize) -> PathBuf {
     fs::write(&p, vec![1u8; size]).unwrap();
     let t = SystemTime::now() - Duration::from_secs(60 * 86_400);
     // Sentinel looks at the creation time too, since unpacked files keep their original dates.
-    let times = fs::FileTimes::new().set_modified(t).set_created(t);
+    let times = fs::FileTimes::new().set_modified(t);
+    #[cfg(not(target_os = "linux"))]
+    let times = times.set_created(t);
     fs::File::options().write(true).open(&p).unwrap().set_times(times).unwrap();
     p
 }
@@ -197,7 +220,7 @@ fn sustained_load_opens_a_finding_that_resolves_and_notifies_once() {
 #[test]
 fn dismissed_findings_stay_dismissed_until_they_get_worse() {
     let l = lab();
-    let id = r"storage:low:C:\";
+    let id = &os(r"storage:low:C:\");
     let status = || l.engine.db.finding(id).unwrap().map(|f| f.status);
     l.sys.0.lock().volumes[0].free = 80;
     l.engine.tick_volumes();
@@ -229,9 +252,9 @@ fn behavior_is_compared_with_a_baseline_and_correlated_per_application() {
     assert!(l.engine.findings().unwrap().is_empty(), "the first look is only a baseline");
     {
         let mut s = l.sys.0.lock();
-        let exe = r"C:\Program Files\7-Zip\7zFM.exe";
-        s.startup.push(StartupEntry { name: "Helper".into(), command: exe.into(), location: "Current user Run key".into(), exe: Some(exe.into()), enabled: None });
-        s.sensitive = vec![("Google Chrome".into(), "saved passwords".into(), PathBuf::from(r"C:\x\Login Data"))];
+        let exe = os(r"C:\Program Files\7-Zip\7zFM.exe");
+        s.startup.push(StartupEntry { name: "Helper".into(), command: exe.clone(), location: "Current user Run key".into(), exe: Some(exe), enabled: None });
+        s.sensitive = vec![("Google Chrome".into(), "saved passwords".into(), PathBuf::from(os(r"C:\x\Login Data")))];
         s.file_users = vec![(200, 0)];
         s.signature = Some(Signature { status: "unsigned".into(), signer: None, detail: String::new() });
         s.connections = vec![connection(200, "93.184.216.34")];
@@ -315,16 +338,16 @@ fn settings_and_findings_survive_a_restart() {
 #[test]
 fn cleanup_changes_exactly_what_the_preview_listed() {
     let l = lab();
-    let a = old_file(l.dirs.temp.join("a.tmp"), 1000);
-    let b = old_file(l.dirs.temp.join(r"sub\b.tmp"), 500);
-    let doc = old_file(l.dirs.profile.join(r"Documents\thesis.docx"), 900);
+    let a = old_file(junk(&l.dirs).join("a.tmp"), 1000);
+    let b = old_file(junk(&l.dirs).join("sub").join("b.tmp"), 500);
+    let doc = old_file(l.dirs.profile.join(os(r"Documents\thesis.docx")), 900);
     let fresh = l.dirs.temp.join("fresh.tmp");
     fs::write(&fresh, "in use").unwrap();
 
     let c = l.engine.cleanup_candidates().unwrap();
-    let temp = c.iter().find(|c| c.rule.id == "temp").unwrap();
+    let temp = c.iter().find(|c| c.rule.id == RULE).unwrap();
     assert_eq!((temp.files, temp.size), (2, 1500));
-    let plan = l.engine.cleanup_plan(&["temp".into()]).unwrap();
+    let plan = l.engine.cleanup_plan(&[RULE.into()]).unwrap();
     assert_eq!((plan.file_count, plan.total_size), (2, 1500));
     assert!(a.exists() && b.exists(), "a preview changes nothing");
 
@@ -349,7 +372,7 @@ fn cleanup_changes_exactly_what_the_preview_listed() {
 #[test]
 fn storage_scan_runs_in_the_background_and_keeps_its_result() {
     let l = lab();
-    old_file(l.dirs.profile.join(r"Documents\a.pdf"), 2000);
+    old_file(l.dirs.profile.join(os(r"Documents\a.pdf")), 2000);
     assert!(l.engine.start_scan(r"relative\path", false).is_err());
     assert!(l.engine.start_scan(r"\\server\share", false).is_err());
     assert!(l.engine.scan_result().unwrap().is_null());
@@ -382,10 +405,10 @@ fn reports_contain_the_measured_values_and_known_gaps() {
 #[test]
 fn clearing_history_keeps_settings_and_quarantine() {
     let l = lab();
-    let a = old_file(l.dirs.temp.join("a.tmp"), 10);
+    let a = old_file(junk(&l.dirs).join("a.tmp"), 10);
     l.engine.save_settings(Settings { theme: "light".into(), ..Default::default() }).unwrap();
     l.engine.tick_sample();
-    let p = l.engine.cleanup_plan(&["temp".into()]).unwrap();
+    let p = l.engine.cleanup_plan(&[RULE.into()]).unwrap();
     l.engine.cleanup_execute(&Confirmation { plan_id: p.id, confirmed: true, file_count: 1, total_size: 10, allow_permanent: false }).unwrap();
     l.engine.clear_history().unwrap();
     assert!(l.engine.db.samples(0, i64::MAX, 10).unwrap().is_empty());
@@ -434,11 +457,11 @@ fn many_child_processes_are_reported_but_not_for_windows_itself() {
     let l = lab();
     {
         let mut s = l.sys.0.lock();
-        s.processes.push(process(300, None, "loop.exe", r"C:\Apps\loop.exe"));
+        s.processes.push(process(300, None, "loop.exe", &os(r"C:\Apps\loop.exe")));
         // Windows hides the path of its service manager.
         s.processes.push(ProcessInfo { exe: None, ..process(400, None, "services.exe", "") });
         for i in 0..240 {
-            s.processes.push(process(1000 + i, Some(if i % 2 == 0 { 300 } else { 400 }), "child.exe", r"C:\Apps\child.exe"));
+            s.processes.push(process(1000 + i, Some(if i % 2 == 0 { 300 } else { 400 }), "child.exe", &os(r"C:\Apps\child.exe")));
         }
     }
     l.engine.tick_sample();

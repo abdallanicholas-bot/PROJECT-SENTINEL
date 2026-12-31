@@ -14,8 +14,15 @@ use std::{
 
 pub const PRODUCT: &str = "Project Sentinel";
 /// The uninstall entry that the installer creates.
-pub const INSTALL_KEY: &str = "desktop:project sentinel";
-const EXE: &str = "project-sentinel.exe";
+pub const INSTALL_KEY: &str = if cfg!(windows) {
+    "desktop:project sentinel"
+} else if cfg!(target_os = "macos") {
+    "app:app.projectsentinel.desktop"
+} else {
+    "pkg:project-sentinel"
+};
+const EXE: &str = if cfg!(windows) { "project-sentinel.exe" } else { "project-sentinel" };
+#[cfg(windows)]
 const WEBVIEW: &str = "msedgewebview2.exe";
 const KEEP_BUILDS: usize = 20;
 
@@ -71,7 +78,7 @@ pub struct Own {
 }
 
 fn low(p: &Path) -> String {
-    p.to_string_lossy().trim_start_matches(r"\\?\").replace('/', "\\").to_lowercase()
+    crate::platform::fold(p.to_string_lossy().trim_start_matches(r"\\?\"))
 }
 
 pub fn same_path(a: &Path, b: &Path) -> bool {
@@ -158,8 +165,17 @@ impl Own {
         }
         let folder = installed.filter(|a| a.key == INSTALL_KEY && a.name == PRODUCT).and_then(|a| a.install_location.as_deref());
         let in_folder = folder.is_some_and(|f| path.parent().is_some_and(|p| same_path(p, Path::new(f.trim_end_matches('\\')))));
+        if cfg!(unix)
+            && installed.is_some_and(|a| a.key == INSTALL_KEY && a.name == PRODUCT && a.executables.iter().any(|e| same_path(Path::new(e), path)))
+            && ["/usr/", "/Applications/"].iter().any(|d| exe.starts_with(d))
+        {
+            return Verdict::Own {
+                evidence: vec!["The system lists it as the program of the installed Project Sentinel.".into(), "It is in a folder that needs administrator rights to change.".into()],
+                confidence: Confidence::Medium,
+            };
+        }
         let invalid = details.signature.as_ref().is_some_and(|s| s.status == "invalid");
-        if in_folder && name == EXE && product && !invalid {
+        if cfg!(windows) && in_folder && name == EXE && product && !invalid {
             return Verdict::Own {
                 evidence: vec![
                     "It is in the folder that the installer of Project Sentinel registered with Windows.".into(),
@@ -219,8 +235,19 @@ pub fn processes(procs: &[ProcessInfo], verified: &dyn Fn(&ProcessInfo) -> bool)
     }
 }
 
+/// The web view of Linux runs in helpers that Sentinel starts. macOS starts them itself, for every program alike.
+#[cfg(unix)]
+fn helper_role(p: &ProcessInfo) -> Option<&'static str> {
+    let exe = p.exe.as_deref()?;
+    let image = std::env::var("APPDIR").ok().filter(|d| d.len() > 5).is_some_and(|d| Path::new(exe).starts_with(d));
+    let name = crate::platform::file_name(exe);
+    (image || exe.starts_with("/usr/")).then_some(())?;
+    matches!(name, "WebKitWebProcess" | "WebKitNetworkProcess" | "WebKitGPUProcess" | "bwrap" | "xdg-dbus-proxy").then_some("web view")
+}
+
 /// What a program started by Sentinel does for it. Only programs in folders that need administrator rights to change,
 /// or the fixed location of winget, are recognised.
+#[cfg(windows)]
 fn helper_role(p: &ProcessInfo) -> Option<&'static str> {
     let exe = p.exe.as_deref()?.to_lowercase();
     let protected = exe.starts_with(r"c:\program files") || exe.get(1..).is_some_and(|r| r.starts_with(r":\program files") || r.starts_with(r":\windows\"));
@@ -298,6 +325,7 @@ mod tests {
     }
 
     fn file(p: &Path, text: &str) -> String {
+        let p = &crate::storage::safety::tests::rel(&p.to_string_lossy());
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, text).unwrap();
         p.to_string_lossy().into_owned()
@@ -307,7 +335,8 @@ mod tests {
     fn the_running_program_and_identical_copies_are_recognised() {
         let pc = pc();
         let me = pc.own.exe.to_string_lossy().into_owned();
-        assert!(pc.own.judge(&me.to_uppercase(), None, &details(None, "")).is_own());
+        let shown = if cfg!(target_os = "linux") { me } else { me.to_uppercase() };
+        assert!(pc.own.judge(&shown, None, &details(None, "")).is_own());
         let copy = file(&pc.dir.join(r"..\Downloads\portable.exe"), "the real program");
         assert!(pc.own.judge(&copy, None, &details(None, "")).is_own(), "a portable copy has the same content");
     }
@@ -346,7 +375,8 @@ mod tests {
         // The portable program runs, and version 1.1.0 is installed.
         let portable = Own::of(PathBuf::from(file(&pc.dir.join(r"..\portable\Project Sentinel.exe"), "newer")), 9, "1.2.0", vec![]);
         let v = portable.judge(&pc.own.exe.to_string_lossy(), Some(&pc.app), &details(Some(PRODUCT), "1.1.0"));
-        assert!(matches!(&v, Verdict::Own { evidence, confidence: Confidence::Medium } if evidence.len() == 3), "{v:?}");
+        // Without version information in program files, only the content counts outside the folders of the system.
+        assert!(cfg!(unix) || matches!(&v, Verdict::Own { evidence, confidence: Confidence::Medium } if evidence.len() == 3), "{v:?}");
         assert!(!portable.judge(&pc.own.exe.to_string_lossy(), None, &details(Some(PRODUCT), "1.1.0")).is_own(), "without the registration it stays unverified");
     }
 
@@ -374,6 +404,18 @@ mod tests {
         assert!(update.integrity().is_none(), "an update has a new version");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn web_view_helpers_belong_to_sentinel_only_when_sentinel_started_them() {
+        let p = |pid, ppid, exe: &str| ProcessInfo { pid, ppid, name: "x".into(), exe: Some(exe.into()), ..Default::default() };
+        let web = "/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess";
+        let v = [p(500, None, "/usr/bin/project-sentinel"), p(501, Some(500), web), p(600, Some(7), web), p(503, Some(500), "/home/x/WebKitWebProcess"), p(504, Some(500), "/usr/bin/bash")];
+        let mut pids: Vec<u32> = processes(&v, &|p| p.pid == 500).into_keys().collect();
+        pids.sort();
+        assert_eq!(pids, [500, 501]);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn helpers_belong_to_sentinel_only_when_sentinel_started_them() {
         let p = |pid, ppid, exe: &str| ProcessInfo { pid, ppid, name: exe.rsplit('\\').next().unwrap().into(), exe: Some(exe.into()), ..Default::default() };
@@ -396,6 +438,6 @@ mod tests {
     fn own_folders_are_known_by_path_and_not_by_name() {
         let pc = pc();
         assert!(pc.own.is_own_file(&pc.own.folders[0].join("sentinel.db")));
-        assert!(!pc.own.is_own_file(&pc.dir.join(r"..\elsewhere\data\sentinel.db")));
+        assert!(!pc.own.is_own_file(&pc.dir.join("..").join("elsewhere").join("data").join("sentinel.db")));
     }
 }

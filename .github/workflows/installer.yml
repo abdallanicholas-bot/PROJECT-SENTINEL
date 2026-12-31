@@ -1,5 +1,5 @@
-# Tests Sentinel and builds the installer on a clean Windows computer.
-# A pushed tag such as v1.0.0 also publishes both downloads as a GitHub release.
+# Tests Sentinel on Windows, Linux and macOS and builds the downloads for each of them on clean computers.
+# A pushed tag such as v1.0.0 also publishes them as a GitHub release.
 name: Installer
 
 on:
@@ -92,9 +92,51 @@ jobs:
             Project-Sentinel-Portable.zip
           if-no-files-found: error
 
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so that the program also starts on other older systems.
+          - { os: ubuntu-22.04, name: Linux }
+          - { os: macos-latest, name: macOS }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the libraries for the window
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb dbus-x11 imagemagick tesseract-ocr
+      - name: Install the tool that reads screenshots
+        if: runner.os == 'macOS'
+        run: brew install --quiet tesseract
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: bash scripts/ci-tests.sh
+      - name: Build the downloads
+        run: bash scripts/package-unix.sh
+      - name: Install Sentinel and test the installed program
+        run: bash scripts/smoke-unix.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: Project-Sentinel-${{ matrix.name }}
+          path: |
+            Project-Sentinel-*.deb
+            Project-Sentinel-*.AppImage
+            Project-Sentinel-*.dmg
+
   release:
     if: github.ref_type == 'tag'
-    needs: [checks, installer]
+    needs: [checks, installer, unix]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -105,13 +147,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Project-Sentinel
+          pattern: Project-Sentinel*
+          merge-multiple: true
       - name: Publish the downloads
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           test "$TAG" = "v$(jq -r .version package.json)"
-          sha256sum Project-Sentinel-Setup.exe Project-Sentinel-Portable.zip > SHA256SUMS.txt
-          gh release create "$TAG" Project-Sentinel-Setup.exe Project-Sentinel-Portable.zip SHA256SUMS.txt --title "Project Sentinel ${TAG#v}" \
-            --notes "Download **Project-Sentinel-Setup.exe** and open it. The program is not signed yet, so Windows may show a warning before it starts."
+          FILES="Project-Sentinel-Setup.exe Project-Sentinel-Portable.zip Project-Sentinel-Mac.dmg Project-Sentinel-Linux.deb Project-Sentinel-Linux.AppImage"
+          sha256sum $FILES > SHA256SUMS.txt
+          gh release create "$TAG" $FILES SHA256SUMS.txt --title "Project Sentinel ${TAG#v}" --notes-file .github/release-notes.md

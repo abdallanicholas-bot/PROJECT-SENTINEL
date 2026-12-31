@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react'
 import { EventList, FindingList } from '../components/Findings'
-import { ActionButton, connectionColumns, FileFacts, Reveal, WebLink, WindowsSettings } from '../components/shared'
+import { ActionButton, connectionColumns, FileFacts, Reveal, WebLink, SystemSettings } from '../components/shared'
 import { Table, type Column } from '../components/Table'
 import { Button, Card, Checkbox, Dialog, Facts, Page, SearchBox, Section, State, Tabs, Tag } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bytes, plural } from '../lib/format'
 import { go, useQuery } from '../lib/hooks'
+import { WINDOWS } from '../lib/platform'
 import type { AppProfile, AppRow } from '../lib/types'
 
-export const SOURCE: Record<string, string> = { desktop: 'Desktop app', store: 'Microsoft Store', tool: 'Developer tool', observed: 'Not installed, seen running' }
+export const SOURCE: Record<string, string> = { desktop: 'Desktop app', store: 'Microsoft Store', tool: 'Developer tool', package: 'Linux distribution', flatpak: 'Flatpak', snap: 'Snap', homebrew: 'Homebrew', observed: 'Not installed, seen running' }
 const LEVEL = { ordinary: ['plain', 'Ordinary'], notable: ['accent', 'Notable'], investigate: ['warning', 'Investigate'] } as const
 
 const APP_COLUMNS: Column<AppRow>[] = [
@@ -64,7 +65,7 @@ function Profile({ d }: { d: AppProfile }) {
         />
         <div className="mt-3 flex flex-wrap gap-2">
           {folder && <Reveal path={folder} label="Open install location" />}
-          {a.source !== 'observed' && <WindowsSettings page="apps">Installed apps in Windows</WindowsSettings>}
+          {a.source !== 'observed' && <SystemSettings page="apps">Installed apps in Windows</SystemSettings>}
           {d.vendorUrl && <WebLink url={d.vendorUrl}>Vendor website</WebLink>}
         </div>
       </Section>
@@ -99,7 +100,7 @@ function Profile({ d }: { d: AppProfile }) {
               </li>
             ))}
             {a.services.map((s) => (
-              <li key={s}>{s}: Windows service</li>
+              <li key={s}>{s}: {WINDOWS ? 'Windows service' : 'service'}</li>
             ))}
           </ul>
         ) : (
@@ -150,8 +151,8 @@ export function Security({ params }: { params: URLSearchParams }) {
       intro="What installed applications do: how they start, what they connect to and whether they touch sensitive browser files."
       actions={
         <>
-          <WindowsSettings page="security">Windows Security</WindowsSettings>
-          <WindowsSettings page="privacy">Privacy settings</WindowsSettings>
+          <SystemSettings page="security">Windows Security</SystemSettings>
+          <SystemSettings page="privacy">Privacy settings</SystemSettings>
         </>
       }
     >

@@ -1,10 +1,10 @@
 {
   "name": "project-sentinel",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "type": "module",
   "license": "MIT",
-  "description": "Explains what your Windows computer is doing: performance, application security, software and storage.",
+  "description": "Explains what your computer is doing: performance, application security, software and storage.",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
