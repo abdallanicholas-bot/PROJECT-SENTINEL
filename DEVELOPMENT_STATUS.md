@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 31 December 2026. Version 1.2.0. [FEATURES.md](FEATURES.md) lists every feature and how far it goes.
+Last updated: 31 December 2026. Version 1.3.0. [FEATURES.md](FEATURES.md) lists every feature and how far it goes.
 
 ## Finished
 
@@ -21,18 +21,20 @@ Last updated: 31 December 2026. Version 1.2.0. [FEATURES.md](FEATURES.md) lists 
 | Installer and uninstaller | Installed silently in a test folder, started, and uninstalled without leftovers |
 | Setup from the source code | Run on a GitHub test computer without Node.js, Rust and GCC: it installed all three, built the program, and the installed program passed its tests |
 | Packaged program | Tests that start the portable version: all sections, live data, reports as HTML, JSON and PDF, refused unsafe requests, settings after a restart |
+| Linux and Mac: readers, process actions, downloads | Unit and integration tests on GitHub's Ubuntu 22.04 and macOS computers, and a start of the installed .deb, the AppImage and the Mac program |
 
 In a 40-second measurement with the Overview open, the program used about 0.3% CPU and 230 MB of private memory, most of it for the WebView2 window.
 
 ## Built but not tried
 
+- **Linux and Mac by hand.** Nobody has used Sentinel on a real desktop there. Tray icon, notifications, showing a file in its folder and opening settings pages were not tried. Fedora, Arch, Flatpak and Snap are supported by the code, but only their output formats were tested. The Mac program was started on an Apple processor, not on an Intel one.
 - **Updating and uninstalling software.** The requests, checks and results are tested with a mock. No real program was updated or removed.
 - **Scheduled tasks, services and entries for all users.** Reading was tried on a real computer. Switching was tested only with a mock, because it changes a real setup.
 - **The administrator prompt.** The elevated copy is tested without the prompt. Nobody has clicked through it yet.
 - **Cleanup on real files.** The packaged program has only listed suggestions.
 - **Windows integration.** Notification area icon, Windows notifications, a second start, "Open install location", "Properties" and the links to Windows settings. Their input checks are tested, the actions were not tried by hand.
 - **Long use.** The longest run was about a minute. A simulation of 7 days shows only how the database grows, so forecasts, memory leak detection and retention have only been tested with synthetic data.
-- **Other computers.** Only one Windows 11 computer and the Windows test computers of GitHub were used.
+- **Other computers.** Only one Windows 11 computer and the test computers of GitHub were used.
 
 ## Known limits
 
@@ -47,4 +49,6 @@ In a 40-second measurement with the Overview open, the program used about 0.3% C
 - The program is not signed, so Windows names the publisher as unknown when it asks for administrator rights.
 - Vulnerabilities are matched for a curated list of products, which can be a small part of what is installed: a few of the 344 programs on the test computer. The rest are shown as not covered. Matching by name alone is optional and labelled as low confidence.
 - Support end dates are known for a short built-in list of products and can become outdated between releases.
-- PDF reports need Microsoft Edge.
+- PDF reports need Microsoft Edge on Windows.
+- What Sentinel does not do on Linux and Mac is listed in [FEATURES.md](FEATURES.md#linux-and-mac).
+- The Mac program is not signed by a developer known to Apple, so macOS refuses the first start until you allow it.

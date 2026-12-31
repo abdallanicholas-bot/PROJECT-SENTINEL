@@ -7,6 +7,19 @@ work="$(mktemp -d)"
 trap 'echo "::error title=Smoke test::Line $LINENO failed: $BASH_COMMAND"' ERR
 note() { sed -e 's/%/%25/g' | awk -v ORS='%0A' 1; }
 
+# The windows that macOS shows: program, number, size.
+windows() {
+  cat >"$work/windows.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+for w in (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? [] {
+  let b = w["kCGWindowBounds"] as? [String: Any] ?? [:]
+  if (b["Height"] as? Double ?? 0) > 100 { print(w["kCGWindowOwnerName"] ?? "?", w["kCGWindowNumber"] ?? 0, b["Width"] ?? 0, b["Height"] ?? 0, "onscreen", w["kCGWindowIsOnscreen"] ?? 0) }
+}
+SWIFT
+  swift "$work/windows.swift" 2>&1
+}
+
 check() { # name, program
   local data="$work/$1" shot="$work/$1.png" text="" pid
   mkdir -p "$data"
@@ -15,7 +28,7 @@ check() { # name, program
   for _ in $(seq 1 30); do
     sleep 3
     kill -0 "$pid" 2>/dev/null || break
-    if [ "$(uname)" = Darwin ]; then screencapture -x "$shot" || true; else import -window root "$shot" || true; fi
+    if [ "$(uname)" = Darwin ]; then screencapture -x "$shot" 2>"$work/capture.log" || true; else import -window root "$shot" || true; fi
     # The dark theme is hard to read for the text recognition, so it gets a large black-on-white picture.
     "$(command -v magick || echo convert)" "$shot" -colorspace Gray -resize 250% -negate -normalize "$shot.big.png" || true
     text="$(tesseract "$shot.big.png" - --psm 11 2>/dev/null || true)"
@@ -29,7 +42,10 @@ check() { # name, program
       return
     fi
   done
-  echo "::error title=$1 did not show its window::$(printf '%s\n--- output\n%s\n--- log\n%s' "$text" "$(tail -30 "$work/$1.log")" "$(cat "$data/sentinel.log" 2>/dev/null)" | note)"
+  if [ "$(uname)" = Darwin ]; then
+    { echo "running: $(kill -0 "$pid" 2>&1 && echo yes)"; ls -l "$work"; cat "$work/capture.log"; windows; ps -axo pid,etime,comm | grep -iE 'sentinel|WebKit'; sqlite3 "$data/sentinel.db" 'SELECT count(*) FROM system_samples'; sips -g pixelWidth -g pixelHeight "$shot"; } >>"$work/$1.log" 2>&1 || true
+  fi
+  echo "::error title=$1 did not show its window::$(printf '%s\n--- output\n%s\n--- log\n%s' "$text" "$(tail -90 "$work/$1.log")" "$(cat "$data/sentinel.log" 2>/dev/null)" | note)"
   exit 1
 }
 
