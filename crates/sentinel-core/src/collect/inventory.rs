@@ -225,11 +225,29 @@ pub fn base_name(name: &str) -> String {
         .join(" ")
 }
 
+/// Windows keeps a Store entry for some desktop programs, such as Microsoft Edge, that only registers them.
+/// It contains no program and its version falls behind, so the desktop entry is the one to trust.
+fn drop_registrations(apps: Vec<Application>, has_program: impl Fn(&str) -> bool) -> Vec<Application> {
+    let desktop: HashSet<String> = apps.iter().filter(|a| a.source == "desktop").map(|a| a.name.to_lowercase()).collect();
+    apps.into_iter().filter(|a| a.source != "store" || !desktop.contains(&a.name.to_lowercase()) || a.install_location.as_deref().is_none_or(&has_program)).collect()
+}
+
+/// Looks for a program in a package folder. A folder that cannot be read counts as having one.
+fn has_program(folder: &Path, depth: u8) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else { return true };
+    entries.flatten().any(|e| match e.file_type() {
+        Ok(t) if t.is_dir() => depth == 0 || has_program(&e.path(), depth - 1),
+        Ok(_) => e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")),
+        Err(_) => true,
+    })
+}
+
 pub fn discover() -> Vec<Application> {
     let mut apps = registry(HKEY_LOCAL_MACHINE, UNINSTALL);
     apps.extend(registry(HKEY_LOCAL_MACHINE, UNINSTALL_32));
     apps.extend(registry(HKEY_CURRENT_USER, UNINSTALL));
     apps.extend(store_packages());
+    let mut apps = drop_registrations(apps, |l| has_program(Path::new(l), 4));
     let t = tools(&apps);
     apps.extend(t);
     consolidate(apps)
@@ -273,6 +291,34 @@ mod tests {
         assert_eq!(c.len(), 3);
         assert!(c.iter().find(|a| a.name == "Foo 1.0").unwrap().notes.iter().any(|n| n.contains("2.0")));
         assert!(c.iter().find(|a| a.name == "Bar").unwrap().notes.is_empty());
+    }
+
+    #[test]
+    fn store_entries_that_only_register_a_desktop_program_are_dropped() {
+        let app = |source: &str, name: &str, version: &str, location: Option<&str>| Application {
+            source: source.into(),
+            name: name.into(),
+            version: Some(version.into()),
+            install_location: location.map(Into::into),
+            ..Default::default()
+        };
+        let apps = vec![
+            app("desktop", "Microsoft Edge", "159.0", None),
+            app("store", "Microsoft Edge", "155.0", Some("empty")),
+            app("desktop", "Player", "2", None),
+            app("store", "Player", "1", Some("full")),
+            app("store", "Only Store", "1", Some("empty")),
+        ];
+        let left: Vec<_> = drop_registrations(apps, |l| l == "full").into_iter().map(|a| (a.name, a.version.unwrap())).collect();
+        assert_eq!(left, [("Microsoft Edge", "159.0"), ("Player", "2"), ("Player", "1"), ("Only Store", "1")].map(|(n, v)| (n.to_string(), v.to_string())));
+
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("app")).unwrap();
+        std::fs::write(d.path().join("logo.png"), "x").unwrap();
+        assert!(!has_program(d.path(), 4));
+        std::fs::write(d.path().join("app").join("Player.EXE"), "x").unwrap();
+        assert!(has_program(d.path(), 4));
+        assert!(has_program(&d.path().join("missing"), 4), "unreadable folders are kept");
     }
 
     #[test]

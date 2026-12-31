@@ -224,6 +224,8 @@ export interface Coverage {
   lastChecked: number | null
   identified: boolean
   confidence: Confidence | null
+  /** Records that could not be compared with the installed version. */
+  incomparable: number
 }
 
 export interface SoftwareItem extends Application {

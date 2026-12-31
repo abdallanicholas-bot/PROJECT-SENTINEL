@@ -66,7 +66,7 @@ function Profile({ d }: { d: AppProfile }) {
             ['Folder', a.installLocation && <span key="f" className="font-mono text-xs">{a.installLocation}</span>],
             d.update && ['Update', `${d.update.available} is available${d.update.certain ? '' : ', but the installed version is uncertain'}`],
             d.supportNote && ['Support', d.supportNote],
-            ['Vulnerabilities', !d.coverage.identified ? 'Not matched to the vulnerability database' : !d.coverage.checked ? 'Not checked yet' : `${plural(d.vulnerabilities.length, 'record')} for this version, checked ${ago(d.coverage.lastChecked).toLowerCase()}`],
+            ['Vulnerabilities', !d.coverage.identified ? 'Not matched to the vulnerability database' : !d.coverage.checked ? 'Not checked yet' : `${plural(d.vulnerabilities.length, 'record')} for this version, ${d.coverage.incomparable ? `${d.coverage.incomparable} could not be compared, ` : ''}checked ${ago(d.coverage.lastChecked).toLowerCase()}`],
             a.notes.length > 0 && ['Notes', a.notes.join(' ')],
           ]}
         />

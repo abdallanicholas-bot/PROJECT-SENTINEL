@@ -682,7 +682,9 @@ impl Engine {
                     _ => {}
                 }
             }
-            for o in old.iter().filter(|o| !after.contains(o.key.as_str())) {
+            // A Store entry that only registered a desktop program may disappear while the program stays installed.
+            let still_there = |o: &Application| o.source == "store" && apps.iter().any(|a| a.source == "desktop" && a.name.eq_ignore_ascii_case(&o.name));
+            for o in old.iter().filter(|o| !after.contains(o.key.as_str()) && !still_there(o)) {
                 events.push(Event::new(EventKind::AppRemoved, Severity::Info, format!("{} was removed", o.name), "It is no longer registered as installed.").app(&o.key));
             }
         }

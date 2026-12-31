@@ -41,7 +41,7 @@ export function FindingRow({ finding: f, link = true, startOpen = false }: { fin
         <ChevronRight size={16} aria-hidden className={`shrink-0 text-muted ${open ? 'rotate-90' : ''}`} />
       </button>
       {open && (
-        <div className="space-y-3 pr-2 pb-4 pl-8 text-[13px]">
+        <div className="space-y-3 pt-2 pr-2 pb-4 pl-8 text-[13px]">
           <Facts
             items={[
               ['What happened', f.what],

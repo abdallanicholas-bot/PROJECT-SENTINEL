@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 (31 December 2026)
+
+### Fixed
+
+- Vulnerability records that give dates instead of version numbers, such as those for Steam, were reported as matches. Sentinel now says that they could not be compared.
+- Microsoft Edge was reported as outdated because Windows keeps an old Store entry that only registers it. Sentinel now uses the installed program's version.
+
 ## 1.0.0 (31 December 2026)
 
 ### Setup
