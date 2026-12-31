@@ -50,5 +50,6 @@ In a 40-second measurement with the Overview open, the program used about 0.3% C
 - Vulnerabilities are matched for a curated list of products, which can be a small part of what is installed: a few of the 344 programs on the test computer. The rest are shown as not covered. Matching by name alone is optional and labelled as low confidence.
 - Support end dates are known for a short built-in list of products and can become outdated between releases.
 - PDF reports need Microsoft Edge on Windows.
+- Once, the test of the installed Windows program failed on GitHub without saying why. The same program passed before and after. The job now reports the reason if it happens again.
 - What Sentinel does not do on Linux and Mac is listed in [FEATURES.md](FEATURES.md#linux-and-mac).
 - The Mac program is not signed by a developer known to Apple, so macOS refuses the first start until you allow it.
