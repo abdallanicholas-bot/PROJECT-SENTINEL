@@ -3,7 +3,7 @@
 use crate::{
     collect::{FileDetails, SystemProvider},
     db::*,
-    engines::{behavior, correlate, identity::AppIndex, performance::*, report, risk, updates, version, vuln},
+    engines::{behavior, correlate, identity::AppIndex, performance::*, report, risk, selfupdate, updates, version, vuln},
     error::{Error, Result},
     model::*,
     settings::Settings,
@@ -188,6 +188,7 @@ impl Engine {
                     (|_| 30_000, |e| e.tick_hostnames()),
                     (|_| 300_000, |e| e.tick_volumes()),
                     (|_| 3_600_000, |e| e.tick_maintenance()),
+                    (|_| 1_800_000, |e| e.tick_sentinel_update()),
                 ],
             ),
         ];
@@ -836,7 +837,11 @@ impl Engine {
             let up = pending_update(&ups, a);
             u.extend(up.map(|x| updates::finding(a, x)));
             // Evaluated against the installed version, so an update clears the finding by itself.
-            if let Some((m, _)) = self.record("vulnerability records", vuln::evaluate(&self.db, a, s.include_uncertain_matches)) {
+            if let Some((mut m, _)) = self.record("vulnerability records", vuln::evaluate(&self.db, a, s.include_uncertain_matches)) {
+                // Uncertain matches stay visible in the list of software. A recommendation needs more.
+                if !s.include_uncertain_matches {
+                    m.retain(|m| m.confidence > Confidence::Low);
+                }
                 v.extend(vuln::finding(a, &m, up.map(|u| u.available.as_str())));
             }
             if let Some(note) = vuln::unsupported(a) {
@@ -938,6 +943,42 @@ impl Engine {
         self.evaluate_software();
         (self.emit)("inventory", Value::Null);
         Ok(n)
+    }
+
+    pub fn sentinel_update(&self) -> Result<selfupdate::Status> {
+        Ok(selfupdate::status(selfupdate::CURRENT, self.db.get("sentinel_latest")?))
+    }
+
+    /// Asks GitHub for the newest version of Sentinel. Runs on request, or daily if the user agreed.
+    pub fn check_sentinel_update(&self) -> Result<selfupdate::Status> {
+        let version = selfupdate::parse(&self.nvd.sentinel_release()?)?;
+        self.db.set("sentinel_latest", &selfupdate::Latest { version, checked: now_ms() })?;
+        let s = self.sentinel_update()?;
+        (self.emit)("sentinel_update", serde_json::to_value(&s)?);
+        Ok(s)
+    }
+
+    pub fn tick_sentinel_update(&self) {
+        if self.settings().check_for_updates != Some(true) {
+            return;
+        }
+        let checked = self.sentinel_update().ok().and_then(|s| s.checked).unwrap_or(0);
+        if now_ms() - checked < 24 * 3_600_000 {
+            return;
+        }
+        // Being offline is normal, so a failed check stays quiet and is repeated later.
+        let Ok(s) = self.check_sentinel_update() else { return };
+        let Some(latest) = s.latest.filter(|_| s.available) else { return };
+        if self.db.get::<String>("sentinel_notified").ok().flatten().as_ref() == Some(&latest) {
+            return;
+        }
+        let title = format!("Sentinel {latest} is available");
+        let body = format!("You have version {}. Open Sentinel to get the update.", s.current);
+        let n = Notification { id: 0, ts: now_ms(), module: Module::Software, severity: Severity::Info, title, body, finding_id: None, read: false };
+        if self.record("notifications", self.db.add_notification(&n)).is_some() {
+            self.record("notifications", self.db.set("sentinel_notified", &latest));
+            (self.emit)("notification", json!({ "title": n.title, "body": n.body, "desktop": self.settings().notifications.desktop }));
+        }
     }
 
     /// Asks NVD about each identified application, one at a time within the public rate limit.

@@ -8,13 +8,16 @@ Please use a private security advisory on GitHub (Security, then Report a vulner
 
 - Everything is stored in `%LOCALAPPDATA%\ProjectSentinel`. Reports go to `Documents\Sentinel Reports`.
 - There is no telemetry.
-- Online lookups are off by default. Once allowed, they run only on request:
+- Online lookups are off by default. Once allowed, they run only on request. The check for new versions of Sentinel is a separate choice: Sentinel asks once, and checks daily only if you agree.
 
 | Lookup | Destination | Sent |
 | --- | --- | --- |
 | Vulnerabilities | `services.nvd.nist.gov` | Product identity and version |
 | Updates | Windows Package Manager and its sources | What `winget upgrade` sends |
+| New version of Sentinel | `api.github.com` | Nothing about you or your software |
 | Owner of an address | `rdap.org` and the registry it points to | The IP address |
+
+As with any connection, the service sees your IP address. Sentinel only shows a link to a new version. Your browser downloads it, and you start it yourself.
 
 Looking up host names is a separate setting and asks your DNS server.
 

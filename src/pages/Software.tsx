@@ -123,7 +123,7 @@ function SoftwareDialog({ s, updatesChecked, vulns, onVuln, onClose }: { s: Soft
         )}
       </Section>
       <Section title="Vulnerabilities">
-        <Table label={`Vulnerabilities in ${s.name}`} columns={VULN_COLUMNS.filter((c) => c.key !== 'app')} rows={vulns} rowKey={(v) => v.cve.id} sort={{ key: 'severity', desc: true }} onOpen={onVuln} openLabel={(v) => v.cve.id} empty={s.coverage.incomparable ? `No match was found, but ${plural(s.coverage.incomparable, 'published record')} could not be compared with this version, for example because the affected versions are given as dates.` : s.coverage.checked ? 'No published record matches this version.' : 'This software has not been checked, so its vulnerabilities are not known.'} />
+        <Table label={`Vulnerabilities in ${s.name}`} columns={VULN_COLUMNS.filter((c) => c.key !== 'app')} rows={vulns} rowKey={(v) => v.cve.id} sort={{ key: 'severity', desc: true }} onOpen={onVuln} openLabel={(v) => v.cve.id} empty={s.coverage.incomparable ? `No match was found, but ${plural(s.coverage.incomparable, 'published record')} could not be compared with this version, for example because the affected versions are given as dates.` : s.coverage.checked ? 'No published record matches this version. Some records do not name the affected products yet, so Sentinel cannot find those.' : 'This software has not been checked, so its vulnerabilities are not known.'} />
       </Section>
     </Dialog>
   )

@@ -1,0 +1,105 @@
+# name as installed | publisher | registered version | expected
+# Expected: a CVE that must be reported, "any" CVE, "none", "unknown" (the program must not be matched),
+# "not CVE" (that one must not be reported), or "gap CVE" (applies, but NVD does not name the product, so it cannot be found)
+# Old versions with a vulnerability that must be reported
+Google Chrome|Google LLC|120.0.6099.200|CVE-2024-0519
+Mozilla Firefox (x64 en-US)|Mozilla|131.0|CVE-2024-9680
+Mozilla Thunderbird (x64 en-US)|Mozilla|131.0|CVE-2024-9680
+Brave|Brave Software Inc|110.1.48.158|CVE-2023-28360
+7-Zip 23.01 (x64)|Igor Pavlov|23.01|CVE-2024-11477
+WinRAR 6.22 (64-bit)|win.rar GmbH|6.22.0|CVE-2023-38831
+Notepad++ (64-bit x64)|Notepad++ Team|8.5.6|CVE-2023-40031
+Git|The Git Development Community|2.45.0|CVE-2024-32002
+Git|The Git Development Community|2.50.0|CVE-2025-48384
+Node.js|Node.js Foundation|20.11.0|CVE-2024-22019
+# This one affects only Linux.
+Node.js|Node.js Foundation|20.11.0|not CVE-2024-21892
+Python 3.11.4 (64-bit)|Python Software Foundation|3.11.4150.0|CVE-2023-40217
+PuTTY release 0.80 (64-bit)|Simon Tatham|0.80.0.0|CVE-2024-31497
+WinSCP 6.3.2|Martin Prikryl|6.3.2|CVE-2024-31497
+FileZilla 3.66.5|Tim Kosse|3.66.5|CVE-2024-31497
+Oracle VM VirtualBox 7.0.14|Oracle and/or its affiliates|7.0.14|CVE-2024-21111
+VMware Workstation|VMware, Inc.|17.5.0|CVE-2024-22252
+Docker Desktop|Docker Inc.|4.34.0|CVE-2024-8695
+TeamViewer|TeamViewer|15.50.5|CVE-2024-6053
+TeamViewer|TeamViewer|15.50.5|gap CVE-2024-7479
+KeePass Password Safe 2.53.1|Dominik Reichl|2.53.1|CVE-2023-32784
+OpenVPN 2.6.6-I001 amd64|OpenVPN, Inc.|2.6.601|CVE-2023-46850
+GIMP 2.10.34|The GIMP Team|2.10.34|CVE-2023-44442
+SABnzbd 4.0.1|The SABnzbd Team|4.0.1|CVE-2023-34237
+VLC media player|VideoLAN|3.0.19|CVE-2023-47359
+VLC media player|VideoLAN|3.0.20|gap CVE-2024-46461
+qBittorrent|The qBittorrent project|5.0.0|CVE-2024-51774
+Zoom Workplace|Zoom|6.2.49583|CVE-2025-49457
+Foxit PDF Reader|Foxit Software Inc.|2023.2.0.21408|CVE-2024-25858
+Go Programming Language amd64 go1.22.0|https://go.dev|1.22.0|CVE-2024-24789
+Go Programming Language amd64 go1.22.0|https://go.dev|1.22.0|gap CVE-2023-45288
+Telegram Desktop|Telegram FZ-LLC|2.8.7|CVE-2021-36769
+Microsoft Visual Studio Code|Microsoft Corporation|1.80.0|any
+Microsoft Edge|Microsoft Corporation|150.0.4000.10|any
+LibreOffice 7.5.1.2|The Document Foundation|7.5.1.2|any
+PowerShell 7-x64|Microsoft Corporation|7.2.1.0|any
+Wireshark 4.2.0 x64|The Wireshark developer community, https://www.wireshark.org|4.2.0|any
+iTunes|Apple Inc.|12.12.0.6|any
+IrfanView 4.60 (64-bit)|Irfan Skiljan|4.60|any
+Plex Media Server|Plex, Inc.|1.41.8.9834|any
+AnyDesk|AnyDesk Software GmbH|ad 8.0.8|CVE-2025-27916
+Nmap 7.80|Nmap Project|7.80|CVE-2026-58058
+# The newest version, for which NVD lists a problem without a fix
+GIMP 3.2.8|The GIMP Team|3.2.8.0|CVE-2026-78475
+
+# Current versions on 31 December 2026, which must not be reported
+7-Zip (x64)|Igor Pavlov|26.07|none
+AnyDesk|AnyDesk Software GmbH|9.8.6|none
+iTunes|Apple Inc.|12.13.12.3|none
+Audacity|Audacity|4.0.2.263060742|none
+Brave|Brave Software Inc|159.1.101.68|none
+Cyberduck|iterate GmbH|9.7.0.46636|none
+Discord|Discord Inc.|1.0.9275|none
+Docker Desktop|Docker Inc.|4.103.0|none
+Foxit PDF Reader|Foxit Software Inc.|2026.2.2.39862|none
+Git|The Git Development Community|2.56.1.2|none
+Git LFS|GitHub, Inc.|3.8.1|none
+Go Programming Language amd64|https://go.dev|1.27.5|none
+Google Chrome|Google LLC|159.0.8154.113|none
+Inkscape|Inkscape|1.4.4|none
+IrfanView (64-bit)|Irfan Skiljan|4.76|none
+KeePass Password Safe 2|Dominik Reichl|2.62.0|none
+KeePassXC|KeePassXC Team|2.8.0|none
+LibreOffice|The Document Foundation|26.8.4.1|none
+Microsoft Edge|Microsoft Corporation|159.0.4402.70|none
+PowerShell 7-x64|Microsoft Corporation|7.7.1.0|none
+Microsoft Visual Studio Code|Microsoft Corporation|1.151.1|none
+Mozilla Firefox (x64 en-US)|Mozilla|162.0.2|none
+Mozilla Thunderbird (x64 en-US)|Mozilla|162.0|none
+Node.js|Node.js Foundation|26.15.1|none
+Notepad++ (64-bit x64)|Notepad++ Team|8.9.9.1|none
+OpenVPN|OpenVPN, Inc.|2.7.1001|none
+Opera Stable|Opera Software|142.0.6098.63|none
+Oracle VirtualBox|Oracle and/or its affiliates|7.2.24|none
+PeaZip|Giorgio Tani|11.5.0|none
+Plex Media Server|Plex, Inc.|1.43.6.11212|none
+Postman|Postman|12.42.3|none
+PuTTY release (64-bit)|Simon Tatham|0.85.0.0|none
+Python 3.13 (64-bit)|Python Software Foundation|3.13.17|none
+qBittorrent|The qBittorrent project|5.3.2|none
+WinRAR (64-bit)|win.rar GmbH|7.30.0|none
+SABnzbd|The SABnzbd Team|5.2.1|none
+Signal|Signal Messenger, LLC|8.39.3|none
+SumatraPDF|Krzysztof Kowalczyk|3.6.1|none
+TeamViewer|TeamViewer|15.85.6|none
+Telegram Desktop|Telegram FZ-LLC|7.6.0|none
+TortoiseGit (64 bit)|TortoiseGit|2.19.1.0|none
+VLC media player|VideoLAN|3.0.24|none
+WinSCP|Martin Prikryl|6.7.2|none
+WireGuard|WireGuard LLC|1.1.1|none
+Wireshark (x64)|The Wireshark developer community, https://www.wireshark.org|5.0.1|none
+Zoom Workplace|Zoom|7.3.55624|none
+
+# Programs that cannot be judged and must not be matched
+Steam|Valve Corporation|2.10.91.91|unknown
+OBS Studio|OBS Project|33.1.0|unknown
+Vivaldi|Vivaldi Technologies AS.|8.3.4191.69|unknown
+CMake|Kitware|4.5.2|unknown
+Microsoft Edge WebView2 Runtime|Microsoft Corporation|120.0.2210.61|unknown
+GitHub Desktop|GitHub, Inc.|3.0.0|unknown

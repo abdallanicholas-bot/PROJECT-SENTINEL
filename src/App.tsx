@@ -1,6 +1,7 @@
 import { Activity, Bell, FileText, Gauge, HardDrive, LayoutDashboard, ListTree, Moon, Network, Package, SearchCheck, Settings as Cog, ShieldCheck, Sun, type LucideIcon } from 'lucide-react'
 import { Component, useCallback, useEffect, useMemo, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react'
 import { NotificationCenter } from './components/Notifications'
+import { UpdateBanner } from './components/SentinelUpdate'
 import { Button, Notice } from './components/ui'
 import { api, errorText, hasBackend } from './lib/api'
 import { go, useQuery, useRoute } from './lib/hooks'
@@ -142,6 +143,7 @@ function Shell() {
           </div>
         </nav>
         <main key={id} className="min-h-0 min-w-0 overflow-y-auto">
+          <UpdateBanner />
           <PageBoundary>
             <Current params={params} />
           </PageBoundary>

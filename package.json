@@ -1,7 +1,7 @@
 {
   "name": "project-sentinel",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "license": "MIT",
   "description": "Explains what your Windows computer is doing: performance, application security, software and storage.",
@@ -15,6 +15,7 @@
     "test:ui": "playwright test --project ui",
     "test:app": "playwright test --project app",
     "test:core": "cargo test --workspace",
+    "accuracy": "node scripts/accuracy.mjs",
     "portable": "node scripts/portable.mjs",
     "tauri": "tauri"
   },

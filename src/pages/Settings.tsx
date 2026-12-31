@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { UpdateSettings } from '../components/SentinelUpdate'
 import { Reveal } from '../components/shared'
 import { Button, Card, Checkbox, Dialog, Facts, Notice, Page, Select, State, Tag } from '../components/ui'
 import { api } from '../lib/api'
@@ -82,11 +83,14 @@ export function SettingsPage({ params }: { params: URLSearchParams }) {
             ]}
           />
         </Card>
+        <div data-section="updates">
+          <UpdateSettings onChange={(v) => set({ checkForUpdates: v })} />
+        </div>
         <div data-section="privacy">
           <Card title="Privacy" note="Everything Sentinel measures stays on this computer. There is no telemetry and no account.">
             <div className="space-y-3">
               <Option title="Allow online lookups" checked={s.onlineLookups} onChange={(v) => set({ onlineLookups: v })}>
-                Needed for update checks, vulnerability data and address owners. A lookup runs only when you press its button, and sends only the product and version, or the address, you ask about.
+                Needed to look for updates of your software, vulnerability data and address owners. A lookup runs only when you press its button, and sends only the product and version, or the address, you ask about.
               </Option>
               <Option title="Look up host names of connections" checked={s.resolveHostnames} onChange={(v) => set({ resolveHostnames: v })}>
                 Asks your DNS server for the names of internet addresses in the background.

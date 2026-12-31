@@ -116,6 +116,8 @@ test('the backend refuses unsafe requests from the interface', async () => {
 })
 
 test('settings survive a restart', async () => {
+  await page.getByRole('button', { name: 'No', exact: true }).click()
+  await expect(page.getByText(/Tell you when a new version/)).toHaveCount(0)
   await open('settings')
   await page.getByRole('combobox', { name: 'Theme' }).selectOption('light')
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
@@ -123,5 +125,6 @@ test('settings survive a restart', async () => {
   await new Promise((r) => setTimeout(r, 2000))
   await launch()
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
+  await expect(page.getByText(/Tell you when a new version/), 'the question about updates is asked once').toHaveCount(0)
   expect(existsSync(join(dir, 'sentinel.log')), 'no panic was logged').toBe(false)
 })

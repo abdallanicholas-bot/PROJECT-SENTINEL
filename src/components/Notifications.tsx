@@ -42,7 +42,9 @@ export function NotificationCenter({ query, onClose, onPreferences }: { query: Q
                 type="button"
                 onClick={() => {
                   onClose()
-                  go('investigations', n.findingId ? { finding: n.findingId } : {})
+                  // Only the notice about a new version of Sentinel belongs to no finding.
+                  if (n.findingId) go('investigations', { finding: n.findingId })
+                  else go('settings', { section: 'updates' })
                 }}
                 className={`flex w-full gap-3 rounded px-1 py-2.5 text-left hover:bg-raised ${n.read ? 'text-muted' : ''}`}
               >

@@ -43,7 +43,7 @@ What is finished and what is not is in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATU
 
 ## Principles
 
-- **Local.** No telemetry and no account. Online lookups are off until you turn them on, and then run only when you press their button.
+- **Local.** No telemetry and no account. Online lookups are off until you turn them on, and then run only when you press their button. The daily check for a new version of Sentinel runs only if you agree to it.
 - **Nothing changes without you.** Sentinel does not end processes, change startup entries, install updates or delete anything on its own.
 - **Honest.** Findings say whether they were observed or inferred and how certain they are. Software that was not checked is never shown as safe.
 - **No administrator rights.** Some details are therefore not visible. The interface says so where it matters.

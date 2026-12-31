@@ -56,8 +56,17 @@ jobs:
         run: |
           $env:Path = "$env:ProgramFiles\nodejs;$env:Path"
           $folder = "$env:RUNNER_TEMP\Installed Sentinel"
+          # Updating means installing over the published version, so that one goes first.
+          $old = "$env:RUNNER_TEMP\published.exe"
+          curl.exe -sfL --retry 3 -o $old "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/latest/download/Project-Sentinel-Setup.exe"
+          if ($LASTEXITCODE) { throw 'The published installer could not be downloaded.' }
+          $run = Start-Process $old -ArgumentList "/S /D=$folder" -Wait -PassThru
+          if ($run.ExitCode -or -not (Test-Path "$folder\project-sentinel.exe")) { throw "The published installer ended with $($run.ExitCode)." }
+          Write-Host "::notice::Updating from $((Get-Item "$folder\project-sentinel.exe").VersionInfo.ProductVersion)"
           $run = Start-Process .\Project-Sentinel-Setup.exe -ArgumentList "/S /D=$folder" -Wait -PassThru
           if ($run.ExitCode) { throw "The installer ended with $($run.ExitCode)." }
+          $version = (Get-Item "$folder\project-sentinel.exe").VersionInfo.ProductVersion
+          if ($version -ne (Get-Content package.json -Raw | ConvertFrom-Json).version) { throw "The installed program is still version $version." }
           # The test computer runs everything as administrator, where WebView2 takes the test port only from a policy.
           $policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null

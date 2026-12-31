@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { App, PAGES } from './App'
@@ -89,6 +89,34 @@ it('does not claim that updates were checked when they were not', async () => {
   await open('/software')
   expect(await screen.findByRole('row', { name: /Text Editor/ })).toHaveTextContent('Not checked')
   expect(screen.queryByText('None listed')).toBeNull()
+})
+
+it('asks once whether to look for new versions of Sentinel', async () => {
+  window.__backend.answers.settings.checkForUpdates = null
+  await open('/overview')
+  expect(sent('check_sentinel_update')).toHaveLength(0)
+  await userEvent.click(await screen.findByRole('button', { name: 'Yes, check daily' }))
+  await waitFor(() => expect(screen.queryByText(/Tell you when a new version/)).toBeNull())
+  expect(window.__backend.answers.settings.checkForUpdates).toBe(true)
+  expect(sent('check_sentinel_update')).toHaveLength(1)
+})
+
+it('offers a new version of Sentinel without installing it', async () => {
+  window.__backend.answers.sentinel_update = { current: '1.0.0', latest: '1.2.0', available: true, checked: Date.now() }
+  await open('/overview')
+  expect(await screen.findByText('Sentinel 1.2.0 is available')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Download' }))
+  expect(sent('open_web')[0].url).toBe('https://github.com/abdallanicholas-bot/PROJECT-SENTINEL/releases/latest/download/Project-Sentinel-Setup.exe')
+  await userEvent.click(screen.getByRole('button', { name: 'Not now' }))
+  expect(screen.queryByText('Sentinel 1.2.0 is available')).toBeNull()
+})
+
+it('checks for new versions from Settings', async () => {
+  window.__backend.failing.check_sentinel_update = 'The connection failed'
+  await open('/settings')
+  await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }))
+  expect(await screen.findByText('The connection failed')).toBeVisible()
+  expect(screen.getByText(/You have the newest version/)).toBeVisible()
 })
 
 it('needs consent before anything goes online', async () => {

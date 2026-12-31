@@ -18,9 +18,11 @@ pub struct Settings {
     pub monitor_behavior: bool,
     pub monitor_network: bool,
     pub watch_folders: bool,
-    /// Master switch for every outbound request Sentinel can make.
+    /// Allows lookups about software and addresses. Each one runs only on request.
     pub online_lookups: bool,
     pub resolve_hostnames: bool,
+    /// Daily check for a new version of Sentinel. `None` until the user has answered the question.
+    pub check_for_updates: Option<bool>,
     pub include_uncertain_matches: bool,
     pub notifications: NotificationPrefs,
     pub quarantine_days: u32,
@@ -82,6 +84,7 @@ impl Default for Settings {
             watch_folders: true,
             online_lookups: false,
             resolve_hostnames: false,
+            check_for_updates: None,
             include_uncertain_matches: false,
             notifications: Default::default(),
             quarantine_days: 30,
@@ -140,6 +143,7 @@ mod tests {
         s.validate().unwrap();
         assert!(!s.online_lookups, "no network access until the user turns it on");
         assert!(!s.resolve_hostnames);
+        assert_eq!(s.check_for_updates, None, "the user is asked first");
     }
 
     #[test]

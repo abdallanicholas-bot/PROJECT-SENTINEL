@@ -21,6 +21,9 @@ use std::{
 
 struct Nvd;
 impl NvdSource for Nvd {
+    fn sentinel_release(&self) -> Result<Value> {
+        Ok(json!({ "tag_name": "v99.1.0", "draft": false, "prerelease": false }))
+    }
     fn page(&self, _: &str, _: usize) -> Result<Value> {
         Ok(json!({ "totalResults": 1, "vulnerabilities": [{ "cve": {
             "id": "CVE-2099-0001", "vulnStatus": "Analyzed", "published": "2099-01-01", "lastModified": "2099-01-02",
@@ -397,4 +400,25 @@ fn background_threads_collect_on_their_own_and_stop() {
         std::thread::sleep(Duration::from_millis(20));
     }
     l.engine.shutdown();
+}
+
+#[test]
+fn a_new_version_of_sentinel_is_announced_once_and_only_with_consent() {
+    let l = lab();
+    let notes = || l.engine.db.notifications().unwrap().into_iter().filter(|n| n.title.contains("99.1.0")).count();
+    let set = |v| l.engine.save_settings(Settings { check_for_updates: v, ..l.engine.settings() }).unwrap();
+    for answer in [None, Some(false)] {
+        set(answer);
+        l.engine.tick_sentinel_update();
+        assert_eq!((l.engine.sentinel_update().unwrap().checked, notes()), (None, 0), "nothing is asked without consent");
+    }
+    set(Some(true));
+    l.engine.tick_sentinel_update();
+    let s = l.engine.sentinel_update().unwrap();
+    assert!(s.available && s.latest.as_deref() == Some("99.1.0") && s.current == env!("CARGO_PKG_VERSION"));
+    // A day later the same version is still the newest: no second notification.
+    l.engine.db.set("sentinel_latest", &json!({ "version": "99.1.0", "checked": 1 })).unwrap();
+    l.engine.tick_sentinel_update();
+    assert_eq!(notes(), 1);
+    assert!(l.engine.sentinel_update().unwrap().checked > Some(1));
 }

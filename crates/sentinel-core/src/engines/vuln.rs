@@ -16,7 +16,7 @@ use std::{cmp::Ordering, time::Duration};
 pub struct Product {
     /// Lower-case start of the installed application's name.
     names: &'static [&'static str],
-    /// Lower-case text expected in the publisher.
+    /// Lower-case text expected in the publisher. `|` separates alternatives.
     publisher: &'static str,
     pub vendor: &'static str,
     pub product: &'static str,
@@ -35,6 +35,9 @@ macro_rules! p {
     };
 }
 
+/// Only products with records of their own belong here. For the others, "nothing found" would say more than is known:
+/// NVD has no records for OBS Studio, HandBrake, Slack for Windows and Vivaldi, and those named CMake are about other
+/// software. Steam registers the version 2.10.91.91 no matter how new it is, so its version cannot be judged.
 pub const PRODUCTS: &[Product] = &[
     p!(["google chrome"], "google", "google", "chrome", "https://www.google.com/chrome/"),
     p!(["microsoft edge"], "microsoft", "microsoft", "edge_chromium", "https://www.microsoft.com/edge/download", &["webview", "update", "game assist"]),
@@ -42,7 +45,6 @@ pub const PRODUCTS: &[Product] = &[
     p!(["mozilla thunderbird"], "mozilla", "mozilla", "thunderbird", "https://www.thunderbird.net/", &["esr"]),
     p!(["brave"], "brave", "brave", "browser", "https://brave.com/download/"),
     p!(["opera stable", "opera gx"], "opera", "opera", "opera_browser", "https://www.opera.com/download"),
-    p!(["vivaldi"], "vivaldi", "vivaldi", "vivaldi", "https://vivaldi.com/download/"),
     p!(["7-zip"], "igor pavlov", "7-zip", "7-zip", "https://www.7-zip.org/download.html"),
     p!(["winrar"], "win.rar", "rarlab", "winrar", "https://www.win-rar.com/download.html"),
     p!(["peazip"], "giorgio tani", "peazip", "peazip", "https://peazip.github.io/"),
@@ -73,11 +75,8 @@ pub const PRODUCTS: &[Product] = &[
     p!(["teamviewer"], "teamviewer", "teamviewer", "teamviewer", "https://www.teamviewer.com/download/windows/"),
     p!(["anydesk"], "anydesk", "anydesk", "anydesk", "https://anydesk.com/download"),
     p!(["discord"], "discord", "discord", "discord", "https://discord.com/download"),
-    p!(["slack"], "slack", "slack", "slack", "https://slack.com/downloads/windows", &["deployment"]),
     p!(["telegram desktop"], "telegram", "telegram", "telegram_desktop", "https://desktop.telegram.org/"),
     p!(["signal"], "signal", "signal", "signal-desktop", "https://signal.org/download/windows/", &["rgb"]),
-    p!(["steam"], "valve", "valvesoftware", "steam_client", "https://store.steampowered.com/about/", &["vr", "steamworks"]),
-    p!(["obs studio"], "obs project", "obsproject", "obs_studio", "https://obsproject.com/download"),
     p!(["audacity"], "audacity", "audacityteam", "audacity", "https://www.audacityteam.org/download/windows/"),
     p!(["gimp"], "gimp", "gimp", "gimp", "https://www.gimp.org/downloads/"),
     p!(["inkscape"], "inkscape", "inkscape", "inkscape", "https://inkscape.org/release/"),
@@ -91,12 +90,10 @@ pub const PRODUCTS: &[Product] = &[
     p!(["openvpn"], "openvpn", "openvpn", "openvpn", "https://openvpn.net/community-downloads/", &["connect"]),
     p!(["wireguard"], "wireguard", "wireguard", "wireguard", "https://www.wireguard.com/install/"),
     p!(["qbittorrent"], "qbittorrent", "qbittorrent", "qbittorrent", "https://www.qbittorrent.org/download"),
-    p!(["handbrake"], "handbrake", "handbrake", "handbrake", "https://handbrake.fr/downloads.php"),
     p!(["powershell 7"], "microsoft", "microsoft", "powershell", "https://github.com/PowerShell/PowerShell/releases"),
     p!(["microsoft visual studio code"], "microsoft", "microsoft", "visual_studio_code", "https://code.visualstudio.com/Download"),
-    p!(["cmake"], "kitware", "cmake", "cmake", "https://cmake.org/download/"),
     p!(["ffmpeg"], "ffmpeg", "ffmpeg", "ffmpeg", "https://ffmpeg.org/download.html"),
-    p!(["go programming language", "go"], "golang", "golang", "go", "https://go.dev/dl/"),
+    p!(["go programming language"], "go.dev|golang.org", "golang", "go", "https://go.dev/dl/"),
     p!(["sabnzbd"], "sabnzbd", "sabnzbd", "sabnzbd", "https://sabnzbd.org/downloads"),
     p!(["plex media server"], "plex", "plex", "media_server", "https://www.plex.tv/media-server-downloads/"),
     p!(["nvidia geforce experience"], "nvidia", "nvidia", "geforce_experience", "https://www.nvidia.com/geforce/geforce-experience/"),
@@ -104,6 +101,21 @@ pub const PRODUCTS: &[Product] = &[
     p!(["cyberduck"], "iterate", "cyberduck", "cyberduck", "https://cyberduck.io/download/"),
     p!(["postman"], "postman", "postman", "postman", "https://www.postman.com/downloads/"),
 ];
+
+/// Further identifiers under which NVD files the same program: product, then the other vendor and product.
+const ALSO: &[(&str, &str, &str)] = &[
+    ("git", "git-scm", "git"),
+    ("browser", "brave", "brave"),
+    ("zoom", "zoom", "workplace_desktop"),
+    ("zoom", "zoom", "workplace"),
+    ("zoom", "zoom", "meetings"),
+    ("docker_desktop", "docker", "desktop"),
+    ("pdf_reader", "foxitsoftware", "foxit_reader"),
+    ("opera_browser", "opera", "opera"),
+];
+
+/// Products that maintain several release lines at once, and how many parts of the version name the line.
+const RELEASE_LINES: &[(&str, usize)] = &[("python", 2), ("go", 2), ("node.js", 1)];
 
 /// Products past the end of vendor support: name prefix, version prefix, explanation.
 /// Reviewed December 2026. An application that is not listed has an unknown support status.
@@ -149,9 +161,17 @@ pub struct ProductMatch {
     pub confidence: Confidence,
     pub reason: String,
     pub url: Option<String>,
+    /// Further vendor and product names of the same program.
+    pub also: Vec<(String, String)>,
 }
 
 impl ProductMatch {
+    fn ids(&self) -> impl Iterator<Item = (&str, &str)> {
+        std::iter::once((self.vendor.as_str(), self.product.as_str())).chain(self.also.iter().map(|(v, p)| (v.as_str(), p.as_str())))
+    }
+    fn covers(&self, r: &AffectedRange) -> bool {
+        self.ids().any(|(v, p)| r.vendor == v && r.product == p)
+    }
     pub fn id(&self) -> String {
         format!("{}:{}", self.vendor, self.product)
     }
@@ -166,15 +186,55 @@ pub fn identify(app: &Application) -> Option<ProductMatch> {
         }
         let (confidence, reason) = if publisher.is_empty() {
             (Confidence::Medium, "The product name matches, but the application does not state its publisher.")
-        } else if publisher.contains(p.publisher) {
+        } else if p.publisher.split('|').any(|x| publisher.contains(x)) {
             (Confidence::High, "Both the product name and the publisher match the official product identifier.")
         } else {
             // Same name from someone else: probably a different product or a repackaged build.
             (Confidence::Low, "The product name matches, but the publisher is different.")
         };
-        return Some(ProductMatch { vendor: p.vendor.into(), product: p.product.into(), confidence, reason: reason.into(), url: Some(p.url.into()) });
+        let also = ALSO.iter().filter(|(of, ..)| *of == p.product).map(|(_, v, p)| (v.to_string(), p.to_string())).collect();
+        return Some(ProductMatch { vendor: p.vendor.into(), product: p.product.into(), confidence, reason: reason.into(), url: Some(p.url.into()), also });
     }
     None
+}
+
+/// The installed version in the form that the records of this product use.
+pub fn comparable_version(pm: &ProductMatch, app: &Application) -> Option<String> {
+    let v = app.version.as_deref()?;
+    let parts: Vec<&str> = v.trim().split('.').collect();
+    let number = |i: usize| parts.get(i).and_then(|p| p.parse::<u32>().ok());
+    if pm.product == "anydesk" {
+        // AnyDesk registers "ad 9.0.4".
+        return Some(v.trim().trim_start_matches("ad ").to_string());
+    }
+    Some(match (pm.product.as_str(), number(0), number(1), number(2)) {
+        // 159.1.101.68 is Brave 1.101.68 on Chromium 159.
+        ("browser", Some(chromium), Some(_), Some(_)) if parts.len() == 4 && chromium >= 50 => parts[1..].join("."),
+        // The Python installer registers 3.13.5 as 3.13.5150.0.
+        ("python", Some(a), Some(b), Some(c)) if c >= 150 => format!("{a}.{b}.{}", c / 1000),
+        // The OpenVPN installer registers 2.6.10-I001 as 2.6.1001.
+        ("openvpn", Some(a), Some(b), Some(c)) if c >= 100 => format!("{a}.{b}.{}", c / 100),
+        _ => v.to_string(),
+    })
+}
+
+/// Compares an installed version with one from a record. Zoom registers 6.4.5 with its build number, as 6.4.64943:
+/// within one 6.4 the order is not known.
+fn compare(product: &ProductMatch, installed: &str, bound: &str) -> Option<Ordering> {
+    if product.product == "zoom" {
+        let (a, b): (Vec<&str>, Vec<&str>) = (installed.split('.').collect(), bound.split('.').collect());
+        if a.len() > 2 && a[2].len() > 3 && b.len() > 2 && b[2].len() < 4 && a[..2] == b[..2] {
+            return None;
+        }
+    }
+    version::compare(installed, bound)
+}
+
+/// True for a record that names only the end of a newer release line. Older lines often got the fix separately.
+fn other_release_line(product: &ProductMatch, installed: &str, r: &AffectedRange) -> bool {
+    let Some((_, n)) = RELEASE_LINES.iter().find(|(p, _)| *p == product.product) else { return false };
+    let line = |v: &str| v.split('.').take(*n).collect::<Vec<_>>().join(".");
+    r.start_inc.is_none() && r.start_exc.is_none() && r.end_exc.as_ref().or(r.end_inc.as_ref()).is_some_and(|e| version::compare(&line(installed), &line(e)) == Some(Ordering::Less))
 }
 
 /// A guess at the identifier for software outside the curated table. Always low confidence.
@@ -193,6 +253,7 @@ pub fn guess(app: &Application) -> Option<ProductMatch> {
         confidence: Confidence::Low,
         reason: "The identifier was guessed from the application's name and publisher.".into(),
         url: None,
+        also: vec![],
     })
 }
 
@@ -350,18 +411,15 @@ const OTHER_PLATFORMS: &[&str] = &["android", "iphone_os", "ipados", "macos", "m
 
 /// Records for the Android, iOS, macOS or Linux edition do not apply here.
 fn relevant<'a>(cve: &'a Cve, product: &'a ProductMatch) -> impl Iterator<Item = &'a AffectedRange> {
-    cve.ranges.iter().filter(|r| {
-        r.vendor == product.vendor
-            && r.product == product.product
-            && !r.target.as_deref().is_some_and(|t| OTHER_PLATFORMS.contains(&t))
-            && (r.platforms.is_empty() || r.platforms.iter().any(|p| p.starts_with("windows")))
-    })
+    cve.ranges
+        .iter()
+        .filter(|r| product.covers(r) && !r.target.as_deref().is_some_and(|t| OTHER_PLATFORMS.contains(&t)) && (r.platforms.is_empty() || r.platforms.iter().any(|p| p.starts_with("windows"))))
 }
 
 /// True when a record states its versions in a form that cannot be compared with the installed one, e.g. as dates.
 fn incomparable(cve: &Cve, product: &ProductMatch, installed: Option<&str>) -> bool {
     let Some(v) = installed.filter(|v| version::is_known(Some(v))) else { return false };
-    relevant(cve, product).any(|r| [&r.exact, &r.start_inc, &r.start_exc, &r.end_inc, &r.end_exc].into_iter().flatten().any(|b| version::compare(v, b).is_none()))
+    relevant(cve, product).any(|r| [&r.exact, &r.start_inc, &r.start_exc, &r.end_inc, &r.end_exc].into_iter().flatten().any(|b| compare(product, v, b).is_none()))
 }
 
 /// Decides whether a CVE applies to an installed version, and how sure that is.
@@ -379,7 +437,7 @@ pub fn affects(cve: &Cve, product: &ProductMatch, installed: Option<&str>) -> Op
             best.get_or_insert(a);
             continue;
         };
-        let cmp = |b: &Option<String>| b.as_deref().map(|b| version::compare(v, b));
+        let cmp = |b: &Option<String>| b.as_deref().map(|b| compare(product, v, b));
         let hit = if let Some(x) = &r.exact {
             // An exact version with an update qualifier ("2.0 beta") means that build only.
             let full = r.update.as_ref().map_or(x.clone(), |u| format!("{x}-{u}"));
@@ -398,6 +456,8 @@ pub fn affects(cve: &Cve, product: &ProductMatch, installed: Option<&str>) -> Op
         }
         let (confidence, reason) = if r.exact.is_none() && !bounded {
             (Confidence::Low, "The record lists every version without saying which are fixed.".to_string())
+        } else if other_release_line(product, v, r) {
+            (Confidence::Low, "The record names only the fix in a newer release line. The installed line may have been fixed separately.".to_string())
         } else {
             (product.confidence, format!("Version {v} is within the affected range. {}", product.reason))
         };
@@ -460,11 +520,12 @@ pub fn evaluate(db: &Db, app: &Application, include_guesses: bool) -> Result<(Ve
     cov.checked = true;
     cov.last_checked = Some(fetched);
     cov.outdated = from != app.version.clone().unwrap_or_default();
+    let installed = comparable_version(&pm, app);
     let mut out: Vec<VulnMatch> = cves
         .into_iter()
         .filter_map(|cve| {
-            let Some(a) = affects(&cve, &pm, app.version.as_deref()) else {
-                cov.incomparable += usize::from(incomparable(&cve, &pm, app.version.as_deref()));
+            let Some(a) = affects(&cve, &pm, installed.as_deref()) else {
+                cov.incomparable += usize::from(incomparable(&cve, &pm, installed.as_deref()));
                 return None;
             };
             Some(VulnMatch {
@@ -486,7 +547,8 @@ pub fn evaluate(db: &Db, app: &Application, include_guesses: bool) -> Result<(Ve
 
 /// Side-by-side versions of one product need separate records.
 pub fn cache_key(pm: &ProductMatch, app: &Application) -> String {
-    format!("{}|{}", pm.id(), app.key)
+    // The number changes with the way records are looked up, so that earlier answers count as not checked.
+    format!("2|{}|{}", pm.id(), app.key)
 }
 
 /// The version as NVD writes it: digits and dots, plus a letter release if there is one.
@@ -499,6 +561,10 @@ fn query_version(v: &str) -> Option<String> {
 pub trait NvdSource: Send + Sync {
     /// Fetches one page starting at `start` for an already validated query.
     fn page(&self, query: &str, start: usize) -> Result<Value>;
+    /// The newest published release of Sentinel, as GitHub describes it.
+    fn sentinel_release(&self) -> Result<Value> {
+        Err(Error::Network("not available here.".into()))
+    }
     /// Pause between requests that respects the public rate limit.
     fn pause(&self) {}
 }
@@ -540,6 +606,9 @@ impl NvdSource for NvdClient {
     fn page(&self, query: &str, start: usize) -> Result<Value> {
         get_json(&self.agent, &format!("https://services.nvd.nist.gov/rest/json/cves/2.0?{query}&startIndex={start}"))
     }
+    fn sentinel_release(&self) -> Result<Value> {
+        get_json(&self.agent, super::selfupdate::LATEST_API)
+    }
     fn pause(&self) {
         // The public limit is five requests in 30 seconds.
         std::thread::sleep(Duration::from_millis(6500));
@@ -552,25 +621,43 @@ fn cpe_token(s: &str) -> Option<String> {
     ok.then(|| s.replace('\\', "%5C").replace('+', "%2B"))
 }
 
-/// Downloads the records that NVD lists for exactly this product and version.
-/// Asking for the exact version matters: open-ended queries omit CVEs that name single versions.
-pub fn fetch(src: &dyn NvdSource, db: &Db, app: &Application, include_guesses: bool) -> Result<Option<usize>> {
-    let Some(pm) = identify(app).or_else(|| include_guesses.then(|| guess(app)).flatten()) else { return Ok(None) };
-    let Some(ver) = app.version.as_deref().and_then(query_version) else { return Ok(None) };
-    let (Some(v), Some(p), Some(ver)) = (cpe_token(&pm.vendor), cpe_token(&pm.product), cpe_token(&ver)) else { return Ok(None) };
-    let query = format!("virtualMatchString=cpe:2.3:a:{v}:{p}&versionStart={ver}&versionStartType=including&versionEnd={ver}&versionEndType=including");
+fn download(src: &dyn NvdSource, query: &str) -> Result<Vec<Cve>> {
     let mut cves = vec![];
     let mut start = 0;
     loop {
-        let page = src.page(&query, start)?;
+        let page = src.page(query, start)?;
         let total = page["totalResults"].as_u64().ok_or_else(|| Error::Network("the service sent an unexpected answer.".into()))? as usize;
         let n = page["vulnerabilities"].as_array().map_or(0, Vec::len);
         cves.extend(parse_nvd(&page));
         start += n;
         if n == 0 || start >= total || start >= 10_000 {
-            break;
+            return Ok(cves);
         }
         src.pause();
+    }
+}
+
+/// Downloads the records that NVD lists for this product and version, under each of the product's names.
+pub fn fetch(src: &dyn NvdSource, db: &Db, app: &Application, include_guesses: bool) -> Result<Option<usize>> {
+    let Some(pm) = identify(app).or_else(|| include_guesses.then(|| guess(app)).flatten()) else { return Ok(None) };
+    let Some(installed) = comparable_version(&pm, app) else { return Ok(None) };
+    let Some(ver) = query_version(&installed).as_deref().and_then(cpe_token) else { return Ok(None) };
+    let mut cves: Vec<Cve> = vec![];
+    for (i, (v, p)) in pm.ids().enumerate() {
+        let (Some(v), Some(p)) = (cpe_token(v), cpe_token(p)) else { return Ok(None) };
+        if i > 0 {
+            src.pause();
+        }
+        let ranges = download(src, &format!("virtualMatchString=cpe:2.3:a:{v}:{p}&versionStart={ver}&versionStartType=including&versionEnd={ver}&versionEndType=including"))?;
+        src.pause();
+        // The first query leaves out records that name single versions. The second one also returns many that do not apply.
+        let single = download(src, &format!("virtualMatchString=cpe:2.3:a:{v}:{p}:{ver}"))?;
+        let names_it = |c: &Cve| relevant(c, &pm).any(|r| r.exact.as_deref().is_some_and(|x| compare(&pm, &installed, x) == Some(Ordering::Equal)));
+        for c in ranges.into_iter().chain(single.into_iter().filter(names_it)) {
+            if !cves.iter().any(|x| x.id == c.id) {
+                cves.push(c);
+            }
+        }
     }
     db.put_cves(&cache_key(&pm, app), app.version.as_deref().unwrap_or(""), &cves)?;
     Ok(Some(cves.len()))
@@ -704,15 +791,74 @@ mod tests {
     fn records_with_dates_are_neither_a_match_nor_ruled_out() {
         let record = |id: &str, end: &str| {
             json!({"cve": {"id": id, "vulnStatus": "Analyzed", "descriptions": [{"lang": "en", "value": "x"}], "metrics": {}, "references": [],
-              "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:valvesoftware:steam_client:*:*:*:*:*:*:*:*", "versionEndIncluding": end}]}]}]}})
+              "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:winscp:winscp:*:*:*:*:*:*:*:*", "versionEndIncluding": end}]}]}]}})
         };
         let db = Db::memory().unwrap();
-        let a = app("Steam", "Valve Corporation", "2.10.91.91");
+        let a = app("WinSCP", "Martin Prikryl", "6.5");
         fetch(&Fake(json!({"totalResults": 3, "vulnerabilities": [record("CVE-2021-30481", "2021-04-10"), record("CVE-2019-15315", "2019-08-16"), record("CVE-2010-1", "1.0")]})), &db, &a, false)
             .unwrap();
         let (m, cov) = evaluate(&db, &a, false).unwrap();
         assert!(m.is_empty() && finding(&a, &m, None).is_none());
         assert_eq!((cov.checked, cov.incomparable), (true, 2));
+    }
+
+    #[test]
+    fn registered_versions_are_read_the_way_the_records_write_them() {
+        let v = |n, p, v| {
+            let a = app(n, p, v);
+            comparable_version(&identify(&a).unwrap(), &a).unwrap()
+        };
+        assert_eq!(v("Brave", "Brave Software Inc", "159.1.101.68"), "1.101.68");
+        assert_eq!(v("Python 3.13.5 (64-bit)", "Python Software Foundation", "3.13.5150.0"), "3.13.5");
+        assert_eq!(v("Python 3.13.0 (64-bit)", "Python Software Foundation", "3.13.150.0"), "3.13.0");
+        assert_eq!(v("Python 3.13", "Python Software Foundation", "3.13.17"), "3.13.17");
+        assert_eq!(v("OpenVPN 2.6.10-I001 amd64", "OpenVPN, Inc.", "2.6.1001"), "2.6.10");
+        assert_eq!(v("AnyDesk", "AnyDesk Software GmbH", "ad 9.0.4"), "9.0.4");
+        assert_eq!(v("7-Zip", "Igor Pavlov", "23.01"), "23.01");
+    }
+
+    fn one_record(vendor: &str, product: &str, from: Option<&str>, before: &str) -> Vec<Cve> {
+        parse_nvd(&json!({"vulnerabilities": [{"cve": {"id": "CVE-1", "vulnStatus": "Analyzed", "descriptions": [{"lang": "en", "value": "x"}], "metrics": {}, "references": [],
+          "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": format!("cpe:2.3:a:{vendor}:{product}:*:*:*:*:*:*:*:*"), "versionStartIncluding": from, "versionEndExcluding": before}]}]}]}}]}))
+    }
+
+    #[test]
+    fn other_names_of_a_product_and_its_release_lines_are_known() {
+        let check = |n: &str, p: &str, v: &str, c: &[Cve]| {
+            let a = app(n, p, v);
+            let pm = identify(&a).unwrap();
+            affects(&c[0], &pm, comparable_version(&pm, &a).as_deref()).map(|a| a.confidence)
+        };
+        assert_eq!(check("Git", "The Git Development Community", "2.45.0", &one_record("git-scm", "git", None, "2.45.1")), Some(Confidence::High));
+        assert_eq!(check("Go Programming Language amd64 go1.27.5", "https://go.dev", "1.27.5", &one_record("golang", "go", Some("1.27.0"), "1.27.6")), Some(Confidence::High));
+        // A fix in Python 3.14 says little about 3.13, which gets its own.
+        let python = |v, c: &[Cve]| check("Python 3 (64-bit)", "Python Software Foundation", v, c);
+        assert_eq!(python("3.13.17", &one_record("python", "python", None, "3.14.5")), Some(Confidence::Low));
+        assert_eq!(python("3.14.4", &one_record("python", "python", None, "3.14.5")), Some(Confidence::High));
+        assert_eq!(python("3.13.4", &one_record("python", "python", Some("3.13.0"), "3.13.5")), Some(Confidence::High));
+        // Zoom: the build number does not tell whether it is 6.4.4 or 6.4.5.
+        let zoom = one_record("zoom", "workplace_desktop", None, "6.4.5");
+        assert_eq!(check("Zoom Workplace", "Zoom", "6.4.64943", &zoom), None);
+        assert_eq!(check("Zoom Workplace", "Zoom", "6.3.60501", &zoom), Some(Confidence::High));
+        assert!(incomparable(&zoom[0], &identify(&app("Zoom Workplace", "Zoom", "6.4.64943")).unwrap(), Some("6.4.64943")));
+    }
+
+    #[test]
+    fn records_that_name_a_single_version_are_fetched_too() {
+        struct Two;
+        impl NvdSource for Two {
+            fn page(&self, q: &str, _: usize) -> Result<Value> {
+                let single = !q.contains("versionStart");
+                assert_eq!(single, q.ends_with(":23.01"));
+                let r = |id: &str, v: &str| {
+                    json!({"cve": {"id": id, "vulnStatus": "Analyzed", "descriptions": [], "metrics": {}, "references": [],
+                  "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": format!("cpe:2.3:a:7-zip:7-zip:{v}:*:*:*:*:*:*:*")}]}]}]}})
+                };
+                Ok(if single { json!({"totalResults": 3, "vulnerabilities": [r("CVE-1", "23.01"), r("CVE-2", "9.20"), r("CVE-3", "*")]}) } else { json!({"totalResults": 0, "vulnerabilities": []}) })
+            }
+        }
+        let db = Db::memory().unwrap();
+        assert_eq!(fetch(&Two, &db, &app("7-Zip", "Igor Pavlov", "23.01"), false).unwrap(), Some(1));
     }
 
     #[test]

@@ -422,6 +422,8 @@ export interface Settings {
   watchFolders: boolean
   onlineLookups: boolean
   resolveHostnames: boolean
+  /** Null until the user has answered the question. */
+  checkForUpdates: boolean | null
   includeUncertainMatches: boolean
   notifications: { desktop: boolean; performance: boolean; behavior: boolean; software: boolean; storage: boolean; minSeverity: Severity }
   quarantineDays: number
@@ -450,6 +452,13 @@ export interface Overview {
   openFindings: number
   events: SentinelEvent[]
   cleanup: { size: number; categories: number; ts: number } | null
+}
+
+export interface SentinelUpdate {
+  current: string
+  latest: string | null
+  available: boolean
+  checked: number | null
 }
 
 export interface AppInfo {

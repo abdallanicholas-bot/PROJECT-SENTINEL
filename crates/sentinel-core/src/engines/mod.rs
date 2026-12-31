@@ -6,6 +6,7 @@ pub mod identity;
 pub mod performance;
 pub mod report;
 pub mod risk;
+pub mod selfupdate;
 pub mod updates;
 pub mod version;
 pub mod vuln;

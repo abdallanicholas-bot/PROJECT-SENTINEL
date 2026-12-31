@@ -185,3 +185,23 @@ test('a failed command is shown and an empty computer is explained', async ({ pa
   await page.getByRole('button', { name: 'Create report' }).click()
   await expect(page.getByRole('alert')).toContainText('The folder is not writable')
 })
+
+test('the question about updates fits a small window', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 560 })
+  await start(page, 'overview', (a) => {
+    a.settings = { ...a.settings, checkForUpdates: null }
+  })
+  await expect(page.getByRole('button', { name: 'Yes, check daily' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/shots/update-question.png' })
+})
+
+test('the notice of a new version fits a small window and leads to the settings', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 560 })
+  await start(page, 'settings?section=updates', (a) => {
+    a.sentinel_update = { current: '1.0.0', latest: '1.2.0', available: true, checked: Date.now() }
+  })
+  await expect(page.getByText('Sentinel 1.2.0 is available')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Check for updates' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: 'test-results/shots/update-available.png' })
+})

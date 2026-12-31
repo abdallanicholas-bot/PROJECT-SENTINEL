@@ -7,7 +7,7 @@ use sentinel_core::{
     collect::windows::WindowsProvider,
     db::{EventQuery, Notification, ProcessPoint},
     engine::{Engine, SoftwareItem, TaskState},
-    engines::{correlate::Investigation, risk, vuln::NvdClient},
+    engines::{correlate::Investigation, risk, selfupdate, vuln::NvdClient},
     error::{Error, Result},
     model::*,
     settings::Settings,
@@ -70,6 +70,8 @@ forward! {
     vulnerabilities() -> Value = |e| e.vulnerabilities();
     refresh_inventory() -> () = |e| { e.refresh_inventory(); Ok(()) };
     check_updates() -> usize = |e| e.check_updates();
+    sentinel_update() -> selfupdate::Status = |e| e.sentinel_update();
+    check_sentinel_update() -> selfupdate::Status = |e| e.check_sentinel_update();
     update_vulnerabilities(key: Option<String>) -> TaskState = |e| e.update_vulnerabilities(key.as_deref());
     task() -> TaskState = |e| Ok(e.task());
     volumes() -> Vec<Value> = |e| e.volumes();
@@ -252,6 +254,8 @@ fn main() {
             vulnerabilities,
             refresh_inventory,
             check_updates,
+            sentinel_update,
+            check_sentinel_update,
             update_vulnerabilities,
             task,
             volumes,
