@@ -1007,7 +1007,13 @@ impl Engine {
         let f = self.db.findings(Some(FindingStatus::Open))?;
         let from = f.iter().map(|f| f.first_seen).min().unwrap_or(0) - 3_600_000;
         let ev = self.db.events(&EventQuery { from: Some(from), limit: Some(5000), ..Default::default() })?;
-        Ok(correlate::investigate(&f, &ev))
+        let mut list = correlate::investigate(&f, &ev);
+        for i in &mut list {
+            if let (Some(a), Some(b)) = (i.timeline.first(), i.timeline.last()) {
+                i.gaps = self.db.gaps(a.ts, b.ts, 10 * 60_000)?;
+            }
+        }
+        Ok(list)
     }
 
     // ------------------------------------------------------------------ software
@@ -1405,11 +1411,12 @@ impl Engine {
     pub fn overview(&self) -> Result<Value> {
         let open = self.db.findings(Some(FindingStatus::Open))?;
         let inv = self.investigations()?.len();
+        let health = self.current_health()?.score;
         let events = self.db.events(&EventQuery { limit: Some(12), ..Default::default() })?;
         let l = self.live.read();
         let n = |s: Severity| open.iter().filter(|f| matches!(f.module, Module::Software | Module::Behavior) && f.severity == s && f.confidence > Confidence::Low).count();
         Ok(json!({
-            "health": risk::health(&open, l.sample.pressure()),
+            "health": health,
             "pressure": l.sample.pressure(),
             "sample": l.sample,
             "volumes": l.volumes,
@@ -1625,7 +1632,7 @@ impl Engine {
             app_version: env!("CARGO_PKG_VERSION").into(),
             period_from: samples.first().map_or(from, |s| s.ts),
             period_to: samples.last().map_or(to, |s| s.ts),
-            health: risk::health(&findings, self.live.read().sample.pressure()),
+            health: self.current_health()?.score.unwrap_or(0),
             specs: self.specs(),
             cpu: report::stat(samples.iter().map(|s| s.cpu)).unwrap_or_default(),
             memory: report::stat(samples.iter().map(|s| s.mem_pct())).unwrap_or_default(),

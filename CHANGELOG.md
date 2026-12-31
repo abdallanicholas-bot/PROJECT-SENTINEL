@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.2.0 (31 December 2026)
+
+Sentinel can now act on what it finds. Every change is previewed, confirmed, checked afterwards and recorded.
+
+### Added
+
+- **Action Center** with filters, actions that fit each finding, the history of all changes and undo where it is possible.
+- **Processes** can be asked to close or be forced to end, and are also shown by application.
+- **Startup Manager** for programs, scheduled tasks and services, with switches and a history of changes.
+- **Software Management** updates and removes programs with Windows Package Manager.
+- **Firewall Management** shows the rules of Windows Firewall and can block a program or an address.
+- **System Health** with a score that lists every lost point, hardware, drives, protection, and crashes from the Windows event log.
+- **System Snapshots** record how the computer is set up and show what changed.
+- **Maintenance rules** that notify you about low space, updates, repeated crashes and more.
+- CISA's list of known attacks, and a view of which software is covered by vulnerability data.
+- Investigations show your own actions and the times when nothing was recorded.
+- Settings lists Sentinel's own parts, all places it contacts, and a diagnostic file you can read before saving.
+
+### Changed
+
+- The health score is calculated in a new way, so it can differ from earlier versions.
+- Software and vulnerabilities are now separate sections, and startup entries moved to the Startup Manager.
+- Findings can be acknowledged, investigated or marked as resolved.
+
+### Fixed
+
+- Sentinel reported its own processes, helpers and files as unusual.
+
+Your settings and history are kept.
+
 ## 1.1.0 (31 December 2026)
 
 ### Added

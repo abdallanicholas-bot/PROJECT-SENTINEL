@@ -2,7 +2,9 @@
 
 | Command | Covers |
 | --- | --- |
-| `cargo test -p sentinel-core` | Collectors, engines, database, cleanup safety, whole engine with a mock system |
+| `cargo test -p sentinel-core` | Collectors, engines, database, cleanup safety, actions, recognising Sentinel itself, whole engine with a mock system |
+| `cargo test -p sentinel-core --lib seven_simulated_days -- --ignored --nocapture` | Writes as many measurements as two weeks of monitoring and shows the size of the database |
+| `cargo run -p sentinel-core --example probe -- <new folder>` | Prints what the newer sections read on this computer. Changes nothing outside the folder |
 | `cargo clippy --workspace --all-targets` | Rust lint |
 | `npm test` | Interface logic and pages |
 | `npm run test:ui` | The built interface in Microsoft Edge: navigation, search, filters, sorting, settings, themes, dialogs, confirmation, errors, empty states, small windows. Run `npm run build` first |
@@ -14,13 +16,17 @@
 
 | Suite | Passed | Failed |
 | --- | --- | --- |
-| Core unit tests | 107 | 0 |
-| Core integration tests | 14 | 0 |
-| Interface unit tests | 34 | 0 |
-| Browser tests | 19 | 0 |
+| Core unit tests | 148 | 0 |
+| Core integration tests: engine 15, actions 21, own components 11 | 47 | 0 |
+| Interface unit tests | 51 | 0 |
+| Browser tests | 22 | 0 |
 | Desktop helper tests | 3 | 0 |
-| Packaged program tests | 5 | 0 |
+| Packaged program tests | 6 | 0 |
 | Known answers for vulnerability matching | 95 | 0 |
+
+Of the known answers, 0 of 39 affected versions were missed and 0 of 47 unaffected ones were reported. Three more are known gaps in the public records.
+
+**Seven simulated days.** With the standard intervals the database holds 75 MB after 7 days of synthetic measurements, and still 75 MB after 7 more. This was written in under a minute. Sentinel itself has not run for 24 hours, 48 hours or 7 days, so nothing is claimed about its memory or processor use over such times.
 
 The symbolic link test counts as passed but checked nothing here: creating such links needs Developer Mode or administrator rights. The test with real junctions, which covers the same rule, did run.
 
@@ -30,6 +36,7 @@ The installer was run silently: it installed, the installed program started, and
 
 ## Rules
 
+- Tests of actions use a mock of Windows, processes they start themselves, and test keys in the registry. The test that creates a real firewall rule runs only with `SENTINEL_SYSTEM_TESTS=1`, which is set on GitHub's throwaway computers. Do not set it on a computer you use.
 - Tests that delete or move files use temporary folders with synthetic files. They never touch real user folders.
 - The interface tests use the invented data in `src/test/fixtures.ts`. The application never loads it. When the engine's output changes, compare it with the fixtures using the `live` example.
 - Browser tests save screenshots of every section to `test-results/shots`. Look at them after a visual change. Tests did not notice axis labels that read "100.0000%".

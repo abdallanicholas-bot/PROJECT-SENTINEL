@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react'
 import { EventList, FindingList } from '../components/Findings'
 import { ActionButton, connectionColumns, FileFacts, Reveal, WebLink, WindowsSettings } from '../components/shared'
 import { Table, type Column } from '../components/Table'
-import { Card, Checkbox, Dialog, Facts, Notice, Page, SearchBox, Section, State, Tabs, Tag } from '../components/ui'
+import { Button, Card, Checkbox, Dialog, Facts, Page, SearchBox, Section, State, Tabs, Tag } from '../components/ui'
 import { api } from '../lib/api'
 import { ago, bytes, plural } from '../lib/format'
 import { go, useQuery } from '../lib/hooks'
-import type { AppProfile, AppRow, StartupEntry } from '../lib/types'
+import type { AppProfile, AppRow } from '../lib/types'
 
 export const SOURCE: Record<string, string> = { desktop: 'Desktop app', store: 'Microsoft Store', tool: 'Developer tool', observed: 'Not installed, seen running' }
 const LEVEL = { ordinary: ['plain', 'Ordinary'], notable: ['accent', 'Notable'], investigate: ['warning', 'Investigate'] } as const
@@ -19,14 +19,6 @@ const APP_COLUMNS: Column<AppRow>[] = [
   { key: 'online', label: 'Internet connections', value: (a) => a.online, align: 'right', wide: true },
   { key: 'startup', label: 'Startup entries', value: (a) => a.startup.length, align: 'right', wide: true },
   { key: 'score', label: 'Risk score', value: (a) => a.score, render: (a) => (a.score ? a.score : <span className="text-muted">No findings</span>), align: 'right' },
-]
-
-const STARTUP_COLUMNS: Column<StartupEntry>[] = [
-  { key: 'name', label: 'Name', value: (s) => s.name },
-  { key: 'app', label: 'Application', value: (s) => s.appName, render: (s) => s.appName ?? <span className="text-muted">Not identified</span> },
-  { key: 'location', label: 'Registered in', value: (s) => s.location },
-  { key: 'enabled', label: 'State', value: (s) => (s.enabled === false ? 'Disabled' : 'Enabled') },
-  { key: 'command', label: 'Command', long: true, value: (s) => s.command, render: (s) => <span className="font-mono text-xs" title={s.command}>{s.command}</span>, wide: true },
 ]
 
 function Profile({ d }: { d: AppProfile }) {
@@ -114,7 +106,7 @@ function Profile({ d }: { d: AppProfile }) {
           <p className="text-[13px] text-muted">No startup entry or service belongs to this application.</p>
         )}
         <div className="mt-3">
-          <WindowsSettings page="startup">Startup apps in Windows</WindowsSettings>
+          <Button onClick={() => go('startup')}>Open Startup Manager</Button>
         </div>
       </Section>
       <Section title="Network" note="Connections seen while Sentinel was running.">
@@ -136,7 +128,7 @@ function Detail({ appKey }: { appKey: string }) {
   )
 }
 
-type Tab = 'apps' | 'findings' | 'startup' | 'activity'
+type Tab = 'apps' | 'findings' | 'activity'
 const KINDS = ['startup_added', 'startup_removed', 'sensitive_access', 'config_changed', 'connection_opened', 'folder_activity', 'app_installed', 'app_removed', 'app_updated']
 
 export function Security({ params }: { params: URLSearchParams }) {
@@ -146,7 +138,6 @@ export function Security({ params }: { params: URLSearchParams }) {
   const [system, setSystem] = useState(false)
   const apps = useQuery('applications', api.applications, { on: ['inventory', 'findings'], every: 15_000 })
   const findings = useQuery('findings', api.findings, { on: ['findings'], enabled: tab === 'findings' })
-  const startup = useQuery('startup', api.startupEntries, { every: 30_000, enabled: tab === 'startup' })
   const events = useQuery('security-events', () => api.events({ kinds: KINDS, limit: 200 }), { on: ['events'], enabled: tab === 'activity' })
   const rows = useMemo(() => {
     const q = text.trim().toLowerCase()
@@ -172,7 +163,6 @@ export function Security({ params }: { params: URLSearchParams }) {
           tabs={[
             ['apps', 'Applications'],
             ['findings', 'Findings'],
-            ['startup', 'Startup'],
             ['activity', 'Activity'],
           ]}
         />
@@ -198,14 +188,6 @@ export function Security({ params }: { params: URLSearchParams }) {
             <State query={findings}>
               <FindingList findings={(findings.data ?? []).filter((f) => f.module === 'behavior')} empty="Sentinel has not seen unusual application behavior." />
             </State>
-          )}
-          {tab === 'startup' && (
-            <div className="space-y-3">
-              <Notice action={<WindowsSettings page="startup">Startup apps in Windows</WindowsSettings>}>Registry entries and Startup folders are listed. Scheduled tasks are not included. Sentinel does not change these entries.</Notice>
-              <State query={startup}>
-                <Table label="Startup entries" columns={STARTUP_COLUMNS} rows={startup.data ?? []} rowKey={(s) => s.location + s.name + s.command} sort={{ key: 'name', desc: false }} onOpen={(s) => s.appKey && go('security', { app: s.appKey })} openLabel={(s) => s.name} empty="No startup entries were found." />
-              </State>
-            </div>
           )}
           {tab === 'activity' && (
             <State query={events}>

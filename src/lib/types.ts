@@ -40,6 +40,8 @@ export interface ProcessInfo {
   startTime: number
   status: string
   services: string[]
+  /** Which part of Sentinel this is. */
+  own?: string | null
 }
 
 export interface ProcessPoint {
@@ -122,6 +124,8 @@ export interface Finding {
   firstSeen: number
   lastSeen: number
   status: FindingStatus
+  /** Set by the user while the finding stays open. */
+  review?: 'acknowledged' | 'investigating' | null
 }
 
 export interface Investigation {
@@ -137,6 +141,7 @@ export interface Investigation {
   modules: Module[]
   findings: Finding[]
   timeline: SentinelEvent[]
+  gaps: [number, number][]
   nextSteps: string[]
   firstSeen: number
   lastSeen: number
@@ -270,6 +275,9 @@ export interface VulnMatch {
 
 export interface Vulnerabilities {
   matches: VulnMatch[]
+  /** Entries of CISA's catalog for the matches above. */
+  exploited: Record<string, { added: string; due: string; ransomware: boolean }>
+  coverage: { key: string; name: string; version: string | null; state: 'covered' | 'not_covered' | 'unknown'; lastChecked: number | null; matches: number; incomparable: number }[]
   lastUpdate: number | null
   lastUpdateCheck: number | null
 }
@@ -297,6 +305,7 @@ export interface ProcessDetail {
   children: ProcessInfo[]
   ancestors: ProcessInfo[]
   connections: Connection[]
+  services: { name: string; displayName: string; state: string }[]
   file: FileDetails | null
   history: ProcessPoint[]
 }
@@ -436,7 +445,8 @@ export interface Settings {
 }
 
 export interface Overview {
-  health: number
+  /** Null while nothing could be read yet. */
+  health: number | null
   pressure: number
   sample: SystemSample
   volumes: Volume[]
@@ -648,6 +658,7 @@ export interface HealthCategory {
 export interface HealthDay {
   day: string
   score: number | null
+  limitedBy?: string | null
   categories: HealthCategory[]
 }
 
@@ -736,4 +747,12 @@ export interface MaintenanceRule {
   quietHours: number
   lastTriggered: number | null
   lastMessage: string | null
+}
+
+export interface OwnComponents {
+  components: { name: string; role: 'program' | 'helper' | 'folder' | 'dependency' | 'changed' | 'unverified'; path: string | null; version: string | null; detail: string; evidence: string[]; confidence: Confidence | null }[]
+  processes: ProcessInfo[]
+  cpu: number
+  mem: number
+  integrity: string
 }

@@ -42,6 +42,8 @@ export const WebLink = ({ url, children }: { url: string; children: string }) =>
   </ActionButton>
 )
 
+export const SIGNATURE: Record<Signature['status'], string> = { valid: 'Valid', unsigned: 'Not signed', invalid: 'Invalid', unknown: 'Not checked' }
+
 export function SignatureTag({ signature }: { signature: Signature | null | undefined }) {
   if (!signature || signature.status === 'unknown') return <Tag title={signature?.detail}>Signature not checked</Tag>
   const [tone, text] = { valid: ['good', signature.signer ? `Signed by ${signature.signer}` : 'Valid signature'], unsigned: ['warning', 'Not signed'], invalid: ['critical', 'Invalid signature'] }[signature.status] as ['good' | 'warning' | 'critical', string]

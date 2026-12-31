@@ -18,6 +18,8 @@ pub struct Investigation {
     pub modules: Vec<Module>,
     pub findings: Vec<Finding>,
     pub timeline: Vec<Event>,
+    /// Parts of the timeline in which nothing was recorded.
+    pub gaps: Vec<(Millis, Millis)>,
     pub next_steps: Vec<String>,
     pub first_seen: Millis,
     pub last_seen: Millis,
@@ -64,7 +66,8 @@ fn build(key: String, fs: Vec<&Finding>, events: &[Event]) -> Investigation {
     let last_seen = fs.iter().map(|f| f.last_seen).max().unwrap_or(0);
     let mut timeline: Vec<Event> = events
         .iter()
-        .filter(|e| e.ts >= first_seen - LEAD_MS && e.ts <= last_seen + 60_000)
+        // What the user did about it belongs to the story, however much later it was.
+        .filter(|e| e.ts >= first_seen - LEAD_MS && (e.ts <= last_seen + 60_000 || e.kind == EventKind::ActionRun))
         .filter(|e| {
             (lead.app_key.is_some() && e.app_key == lead.app_key)
                 || (modules.contains(&Module::Performance) && matches!(e.kind, EventKind::CpuSpike | EventKind::MemoryPressure | EventKind::DiskSpike))
@@ -119,6 +122,7 @@ fn build(key: String, fs: Vec<&Finding>, events: &[Event]) -> Investigation {
         modules,
         findings: fs.into_iter().cloned().collect(),
         timeline,
+        gaps: vec![],
         next_steps,
         first_seen,
         last_seen,
@@ -160,6 +164,16 @@ mod tests {
         assert!(i[0].summary.contains("started 2 processes"));
         assert!(i[0].uncertainty.contains("does not mean") && i[0].uncertainty.contains("compromised"));
         assert_eq!(i[0].next_steps, ["Same step"]);
+    }
+
+    #[test]
+    fn what_the_user_did_later_belongs_to_the_timeline() {
+        let ts = 1_000_000;
+        let mut a = f("a", Module::Performance, "cpu", Severity::High, Confidence::High, Some("x"));
+        (a.first_seen, a.last_seen) = (ts, ts);
+        let ev = |k| Event::new(k, Severity::Info, "later", "").app("x").at(ts + 3_600_000);
+        let i = investigate(&[a], &[ev(EventKind::ActionRun), ev(EventKind::ProcessStarted)]);
+        assert_eq!(i[0].timeline.iter().map(|e| e.kind).collect::<Vec<_>>(), [EventKind::ActionRun]);
     }
 
     #[test]

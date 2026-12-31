@@ -51,11 +51,14 @@ export function installBackend(answers: Answers) {
       if (cmd === 'save_settings') a.settings = args.settings as Answers['settings']
       if (cmd === 'save_settings') return a.settings
       if (cmd === 'set_finding_status') a.findings = a.findings.map((f) => (f.id === args.id ? { ...f, status: args.status as typeof f.status } : f))
+      if (cmd === 'set_finding_status') a.action_center.findings = a.action_center.findings.map((f) => (f.id === args.id ? { ...f, status: args.status as typeof f.status } : f))
+      if (cmd === 'review_finding') a.action_center.findings = a.action_center.findings.map((f) => (f.id === args.id ? { ...f, review: args.review as typeof f.review } : f))
+      if (cmd === 'save_rules') a.rules = args.rules as typeof a.rules
       if (cmd === 'mark_notifications_read') a.notifications = a.notifications.map((n) => ({ ...n, read: true }))
       if (cmd === 'clear_notifications') a.notifications = []
       if (cmd === 'quarantine_restore' || cmd === 'quarantine_purge') a.quarantine = { size: 0, expired: 0, items: [] }
       const out = structuredClone(a[cmd as keyof Answers])
-      if (cmd === 'set_finding_status') setTimeout(() => backend.emit('findings'))
+      if (cmd === 'set_finding_status' || cmd === 'review_finding') setTimeout(() => backend.emit('findings'))
       return out
     },
   }

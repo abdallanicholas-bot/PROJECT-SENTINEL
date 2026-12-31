@@ -428,3 +428,23 @@ fn a_new_version_of_sentinel_is_announced_once_and_only_with_consent() {
     assert_eq!(notes(), 1);
     assert!(l.engine.sentinel_update().unwrap().checked > Some(1));
 }
+
+#[test]
+fn many_child_processes_are_reported_but_not_for_windows_itself() {
+    let l = lab();
+    {
+        let mut s = l.sys.0.lock();
+        s.processes.push(process(300, None, "loop.exe", r"C:\Apps\loop.exe"));
+        // Windows hides the path of its service manager.
+        s.processes.push(ProcessInfo { exe: None, ..process(400, None, "services.exe", "") });
+        for i in 0..240 {
+            s.processes.push(process(1000 + i, Some(if i % 2 == 0 { 300 } else { 400 }), "child.exe", r"C:\Apps\child.exe"));
+        }
+    }
+    l.engine.tick_sample();
+    l.engine.tick_processes();
+    l.engine.tick_analysis();
+    let f: Vec<_> = l.engine.findings().unwrap().into_iter().filter(|f| f.kind == "many_children").collect();
+    assert_eq!(f.len(), 1);
+    assert!(f[0].what.starts_with("loop.exe has 120 processes"), "{}", f[0].what);
+}

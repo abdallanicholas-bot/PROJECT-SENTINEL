@@ -4,7 +4,7 @@ import type * as T from './types'
 /** False when the page is opened in an ordinary browser, where nothing can be measured. */
 export const hasBackend = () => '__TAURI_INTERNALS__' in window
 
-export type SettingsPage = 'security' | 'startup' | 'apps' | 'update' | 'storage' | 'network' | 'privacy' | 'camera' | 'microphone' | 'location'
+export type SettingsPage = 'security' | 'startup' | 'apps' | 'update' | 'storage' | 'network' | 'firewall' | 'privacy' | 'camera' | 'microphone' | 'location'
 
 export const api = {
   overview: () => invoke<T.Overview>('overview'),
@@ -52,6 +52,32 @@ export const api = {
   clearHistory: () => invoke<void>('clear_history'),
   exportReport: (hours: number, format: string) => invoke<string>('export_report', { hours, format }),
   exportInvestigation: (id: string) => invoke<string>('export_investigation', { id }),
+  actionCenter: () => invoke<T.ActionCenter>('action_center'),
+  actionDefinitions: () => invoke<T.ActionDef[]>('action_definitions'),
+  actionHistory: () => invoke<T.ActionRecord[]>('action_history'),
+  actionPrepare: (request: T.ActionRequest, finding?: string) => invoke<T.ActionPreview>('action_prepare', { request, finding: finding ?? null }),
+  actionPrepareUndo: (id: string) => invoke<T.ActionPreview>('action_prepare_undo', { id }),
+  actionCancel: (token: string) => invoke<void>('action_cancel', { token }),
+  actionConfirm: (consent: { token: string; understood: boolean; typed: string }) => invoke<T.ActionRecord>('action_confirm', { consent }),
+  actionRecheck: (id: string) => invoke<T.ActionRecord>('action_recheck', { id }),
+  reviewFinding: (id: string, review: string | null) => invoke<void>('review_finding', { id, review }),
+  startupManager: () => invoke<T.StartupManager>('startup_manager'),
+  firewallView: () => invoke<T.FirewallView>('firewall_view'),
+  endpoints: () => invoke<{ appKey: string; addr: string; firstSeen: number }[]>('endpoints'),
+  softwareHistory: () => invoke<T.Change[]>('software_history'),
+  systemHealth: () => invoke<T.SystemHealth>('system_health'),
+  refreshHealth: () => invoke<T.SystemHealth>('refresh_health'),
+  dataSources: () => invoke<T.DataSources>('data_sources'),
+  ownComponents: () => invoke<T.OwnComponents>('own_components'),
+  snapshots: () => invoke<T.SnapshotInfo[]>('snapshots'),
+  takeSnapshot: (name: string) => invoke<T.SnapshotInfo>('take_snapshot', { name }),
+  compareSnapshot: (id: string, other: string | null) => invoke<T.Comparison>('compare_snapshot', { id, with: other }),
+  deleteSnapshot: (id: string) => invoke<void>('delete_snapshot', { id }),
+  exportSnapshot: (id: string) => invoke<string>('export_snapshot', { id }),
+  rules: () => invoke<T.MaintenanceRule[]>('rules'),
+  saveRules: (rules: T.MaintenanceRule[]) => invoke<T.MaintenanceRule[]>('save_rules', { rules }),
+  diagnostics: () => invoke<Record<string, unknown>>('diagnostics'),
+  exportDiagnostics: () => invoke<string>('export_diagnostics'),
   appInfo: () => invoke<T.AppInfo>('app_info'),
   reveal: (path: string) => invoke<void>('reveal', { path }),
   fileProperties: (path: string) => invoke<void>('file_properties', { path }),

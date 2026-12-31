@@ -1,6 +1,6 @@
 # Development status
 
-Last updated: 31 December 2026. Version 1.1.0.
+Last updated: 31 December 2026. Version 1.2.0. [FEATURES.md](FEATURES.md) lists every feature and how far it goes.
 
 ## Finished
 
@@ -12,7 +12,12 @@ Last updated: 31 December 2026. Version 1.1.0.
 | Vulnerability matching | 95 known answers checked against real records with `npm run accuracy` |
 | Check for new versions | Unit, integration and interface tests, and one real request to GitHub |
 | Cleanup, quarantine, restore, scan, forecast | Tests in temporary folders only |
-| Interface with its ten sections and both themes, 760 px to 1320 px wide | Unit tests and browser tests |
+| Actions: preview, confirmation, second check, verification, history, undo | 21 integration tests with a mock of Windows, and unit tests |
+| Ending and closing processes, startup switches | Tests with real processes started by the test and with test keys in the registry |
+| Firewall rules: create, switch, remove | A test with a real rule, on GitHub's test computer only |
+| Recognising Sentinel itself | 11 tests, including programs that only carry its name |
+| System Health, snapshots, rules, known attacks | Unit tests, and read-only runs on a real Windows 11 computer |
+| Interface with its 16 sections and both themes, 760 px to 1320 px wide | Unit tests and browser tests |
 | Installer and uninstaller | Installed silently in a test folder, started, and uninstalled without leftovers |
 | Setup from the source code | Run on a GitHub test computer without Node.js, Rust and GCC: it installed all three, built the program, and the installed program passed its tests |
 | Packaged program | Tests that start the portable version: all sections, live data, reports as HTML, JSON and PDF, refused unsafe requests, settings after a restart |
@@ -21,9 +26,12 @@ In a 40-second measurement with the Overview open, the program used about 0.3% C
 
 ## Built but not tried
 
+- **Updating and uninstalling software.** The requests, checks and results are tested with a mock. No real program was updated or removed.
+- **Scheduled tasks, services and entries for all users.** Reading was tried on a real computer. Switching was tested only with a mock, because it changes a real setup.
+- **The administrator prompt.** The elevated copy is tested without the prompt. Nobody has clicked through it yet.
 - **Cleanup on real files.** The packaged program has only listed suggestions.
 - **Windows integration.** Notification area icon, Windows notifications, a second start, "Open install location", "Properties" and the links to Windows settings. Their input checks are tested, the actions were not tried by hand.
-- **Long use.** The longest run was about a minute, so forecasts, memory leak detection and retention have only been tested with synthetic data.
+- **Long use.** The longest run was about a minute. A simulation of 7 days shows only how the database grows, so forecasts, memory leak detection and retention have only been tested with synthetic data.
 - **Other computers.** Only one Windows 11 computer and the Windows test computers of GitHub were used.
 
 ## Known limits
@@ -35,7 +43,8 @@ In a 40-second measurement with the Overview open, the program used about 0.3% C
 - Data volume per connection or per process is not available. The I/O figure of a process counts files, network and devices together.
 - Connections are read at intervals, so very short ones can be missed.
 - Access to browser secrets is detected by checking at intervals which programs have the files open. Brief access can be missed.
-- Scheduled tasks are not listed among the startup entries.
+- Firewall rules of Store apps are shown by their package name if Windows does not know their title.
+- The program is not signed, so Windows names the publisher as unknown when it asks for administrator rights.
 - Vulnerabilities are matched for a curated list of products, which can be a small part of what is installed: a few of the 344 programs on the test computer. The rest are shown as not covered. Matching by name alone is optional and labelled as low confidence.
 - Support end dates are known for a short built-in list of products and can become outdated between releases.
 - PDF reports need Microsoft Edge.

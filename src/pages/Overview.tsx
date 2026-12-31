@@ -15,6 +15,7 @@ const CPU = [{ label: 'CPU', value: (s: SystemSample) => s.cpu }]
 const MEMORY = [{ label: 'Memory', value: (s: SystemSample) => share(s.memUsed, s.memTotal) }]
 
 export function healthText(d: Pick<Data, 'health' | 'openFindings'>): string {
+  if (d.health == null) return 'Still collecting the first data'
   if (d.health >= 85) return d.openFindings ? 'In good shape, with some suggestions' : 'In good shape'
   if (d.health >= 60) return 'Some things are worth a look'
   return 'Needs your attention'
@@ -108,7 +109,7 @@ export function Overview() {
         )
       case 'recommendations':
         return (
-          <Card key={c} title="Recommendations" note="Ordered by importance. Sentinel never carries them out for you." className="lg:col-span-2" actions={d.openFindings > d.recommendations.length && <Button onClick={() => go('investigations')}>Show all {count(d.openFindings)}</Button>}>
+          <Card key={c} title="Recommendations" note="Ordered by importance. Nothing runs until you confirm it." className="lg:col-span-2" actions={d.openFindings > 0 && <Button onClick={() => go('actions')}>Open Action Center ({count(d.openFindings)})</Button>}>
             <FindingList findings={d.recommendations} empty="No open findings. Sentinel keeps watching in the background." />
           </Card>
         )
@@ -116,12 +117,12 @@ export function Overview() {
         return (
           <Card key={c} title="Security and software">
             <ul>
-              <Line label="Critical and high findings" value={count(d.security.critical + d.security.high)} onClick={() => go('investigations')} />
-              <Line label="Medium and low findings" value={count(d.security.medium + d.security.low)} onClick={() => go('investigations')} />
-              <Line label="Uncertain findings" value={count(d.security.unverified)} onClick={() => go('investigations')} />
+              <Line label="Critical and high findings" value={count(d.security.critical + d.security.high)} onClick={() => go('actions')} />
+              <Line label="Medium and low findings" value={count(d.security.medium + d.security.low)} onClick={() => go('actions')} />
+              <Line label="Uncertain findings" value={count(d.security.unverified)} onClick={() => go('actions')} />
               <Line label="Applications installed" value={count(d.appCount)} onClick={() => go('security')} />
               <Line label="Updates available" value={d.updatesChecked ? count(d.outdated) : 'Not checked'} onClick={() => go('software')} />
-              <Line label="Vulnerability data" value={d.vulnUpdated ? `Updated ${ago(d.vulnUpdated).toLowerCase()}` : 'Not downloaded'} onClick={() => go('software')} />
+              <Line label="Vulnerability data" value={d.vulnUpdated ? `Updated ${ago(d.vulnUpdated).toLowerCase()}` : 'Not downloaded'} onClick={() => go('vulnerabilities')} />
               <Line label="Internet connections" value={count(d.connectionCount)} onClick={() => go('network')} />
             </ul>
           </Card>
@@ -159,11 +160,14 @@ export function Overview() {
   return (
     <Page
       title="Overview"
-      intro={d && `${healthText(d)}. Health ${d.health} of 100. ${d.investigations ? `${plural(d.investigations, 'open investigation')}.` : ''}`}
+      intro={d && `${healthText(d)}. ${d.health == null ? '' : `Health ${d.health} of 100. `}${d.investigations ? `${plural(d.investigations, 'open investigation')}.` : ''}`}
       actions={
-        <Button icon={SlidersHorizontal} onClick={() => setCustom(true)}>
-          Customize
-        </Button>
+        <>
+          <Button onClick={() => go('health')}>How the score is made</Button>
+          <Button icon={SlidersHorizontal} onClick={() => setCustom(true)}>
+            Customize
+          </Button>
+        </>
       }
     >
       <State query={q}>{d && <div className="grid gap-4 lg:grid-cols-2">{settings.overviewCards.length ? settings.overviewCards.map((c) => card(c, d)) : <Notice>All cards are hidden. Use Customize to show some.</Notice>}</div>}</State>

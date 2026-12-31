@@ -64,7 +64,7 @@ test.afterAll(async () => {
 })
 
 test('every section opens with real data and without errors', async () => {
-  for (const [hash, title] of [['performance', 'Performance'], ['processes', 'Processes'], ['security', 'Application Security'], ['network', 'Network Activity'], ['software', 'Software & Vulnerabilities'], ['storage', 'Storage & Cleanup'], ['investigations', 'Investigations'], ['reports', 'Reports'], ['settings', 'Settings'], ['overview', 'Overview']]) {
+  for (const [hash, title] of [['performance', 'Performance'], ['processes', 'Processes'], ['security', 'Application Security'], ['network', 'Network Activity'], ['software', 'Software Management'], ['vulnerabilities', 'Vulnerabilities'], ['actions', 'Action Center'], ['health', 'System Health'], ['firewall', 'Firewall Management'], ['startup', 'Startup Manager'], ['snapshots', 'System Snapshots'], ['storage', 'Storage & Cleanup'], ['investigations', 'Investigations'], ['reports', 'Reports'], ['settings', 'Settings'], ['overview', 'Overview']]) {
     await open(hash)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
     await page.waitForTimeout(700)
@@ -72,6 +72,19 @@ test('every section opens with real data and without errors', async () => {
     if (process.env.SENTINEL_SHOTS) await page.screenshot({ path: join(process.env.SENTINEL_SHOTS, `app-${hash}.png`) })
   }
   expect(errors).toEqual([])
+})
+
+test('the new sections show this computer', async () => {
+  await open('firewall')
+  await expect.poll(() => rows('Firewall rules').count(), { timeout: 20_000 }).toBeGreaterThan(10)
+  await open('health')
+  await page.getByRole('tab', { name: 'Hardware and Windows' }).click()
+  await expect(page.getByRole('heading', { name: 'Drives' })).toBeVisible({ timeout: 40_000 })
+  await open('snapshots')
+  await page.getByLabel('Name of the snapshot').fill('Test')
+  await page.getByRole('button', { name: 'Take snapshot' }).click()
+  await page.getByLabel('Compare Test with').selectOption('now', { timeout: 40_000 })
+  await expect(page.getByText(/difference/).first()).toBeVisible({ timeout: 40_000 })
 })
 
 test('monitoring delivers live values', async () => {
@@ -112,6 +125,9 @@ test('the backend refuses unsafe requests from the interface', async () => {
   expect(await call('open_settings_page', { page: 'calc' })).toBe('refused')
   expect(await call('reveal', { path: '\\\\server\\share' })).toBe('refused')
   expect(await call('cleanup_execute', { confirmation: { planId: 'invented', confirmed: true, fileCount: 1, totalSize: 1, allowPermanent: true } })).toBe('refused')
+  expect(await call('action_confirm', { consent: { token: 'invented', understood: true, typed: '' } })).toBe('refused')
+  expect(await call('action_prepare', { request: { action: 'run', command: 'calc.exe' }, finding: null })).toBe('refused')
+  expect(await call('action_prepare', { request: { action: 'firewall.block', program: null, address: null, outbound: true }, finding: null }), 'a rule for everything').toBe('refused')
   expect(await call('address_owner', { address: '8.8.8.8' }), 'online lookups are off').toBe('refused')
 })
 

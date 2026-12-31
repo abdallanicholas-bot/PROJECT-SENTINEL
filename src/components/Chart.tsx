@@ -28,7 +28,7 @@ export function TimeChart<T extends { ts: number }>({ title, note, rows, series,
   const [table, setTable] = useState(false)
   const data = useMemo(() => rows.map((r) => ({ ts: r.ts, ...Object.fromEntries(series.map((s, i) => [`s${i}`, s.value(r) ?? null])) }) as Record<string, number | null>), [rows, series])
   const filled = data.filter((d) => series.some((_, i) => d[`s${i}`] != null))
-  const long = rows.length > 1 && rows[rows.length - 1].ts - rows[0].ts > 86_400_000
+  const long = rows.length > 1 && rows[rows.length - 1].ts - rows[0].ts >= 86_000_000
   const live = rows.length > 1 && rows[rows.length - 1].ts - rows[0].ts < 900_000
   const when = (ts: number) => (long ? `${date(ts)}, ${time(ts)}` : time(ts, live))
   const last = filled[filled.length - 1]

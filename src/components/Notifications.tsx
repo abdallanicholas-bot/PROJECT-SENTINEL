@@ -43,7 +43,8 @@ export function NotificationCenter({ query, onClose, onPreferences }: { query: Q
                 onClick={() => {
                   onClose()
                   // Only the notice about a new version of Sentinel belongs to no finding.
-                  if (n.findingId) go('investigations', { finding: n.findingId })
+                  if (n.findingId?.startsWith('rule:')) go('actions', { tab: 'rules' })
+                  else if (n.findingId) go('investigations', { finding: n.findingId })
                   else go('settings', { section: 'updates' })
                 }}
                 className={`flex w-full gap-3 rounded px-1 py-2.5 text-left hover:bg-raised ${n.read ? 'text-muted' : ''}`}

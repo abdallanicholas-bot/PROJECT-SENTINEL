@@ -55,7 +55,8 @@ function Case({ i }: { i: Investigation }) {
           </div>
           <div>
             <h3 className="mb-1 text-[13px] font-semibold">Timeline</h3>
-            <EventList events={i.timeline} empty="No related events were recorded." />
+            <EventList events={i.timeline} gaps={i.gaps} empty="No related events were recorded." />
+            <p className="mt-2 text-xs text-muted">In the order in which it happened. The order alone does not show that one thing caused the next.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {i.appKey && <Button onClick={() => go('security', { app: i.appKey! })}>Open {i.appName ?? 'application'}</Button>}

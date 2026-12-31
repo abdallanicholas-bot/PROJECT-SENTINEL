@@ -478,6 +478,9 @@ pub fn check_program(p: &str) -> Result<()> {
     if !p.to_lowercase().ends_with(".exe") {
         return Err(Error::Invalid("this is not a program".into()));
     }
+    if p.to_lowercase().contains(r"\windows defender") {
+        return Err(Error::Unsafe("this program protects your computer and needs its updates".into()));
+    }
     if in_windows(p) {
         return Err(Error::Unsafe("blocking a part of Windows can break updates, sign-in or the network, so Sentinel does not do it".into()));
     }
@@ -487,6 +490,8 @@ pub fn check_program(p: &str) -> Result<()> {
 /// One single address that can be reached over the internet or the local network.
 pub fn check_address(a: &str) -> Result<IpAddr> {
     let ip: IpAddr = a.parse().map_err(|_| Error::Invalid("this is not an IP address".into()))?;
+    // `::ffff:127.0.0.1` is another way to write 127.0.0.1.
+    let ip = ip.to_canonical();
     let special = ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || matches!(ip, IpAddr::V4(v) if v.is_broadcast() || v.is_link_local());
     if special {
         return Err(Error::Unsafe("this address is used by the computer or the network itself".into()));
@@ -744,6 +749,17 @@ mod tests {
         assert!(process_policy(&ProcessInfo { own: Some("main".into()), ..i.clone() }, &f, None, 0).refused.is_some());
         let (d, f) = p("MsMpEng.exe", r"C:\ProgramData\Microsoft\Windows Defender\Platform\1\MsMpEng.exe");
         assert!(process_policy(&d, &f, Some(&signed("Microsoft Windows Publisher")), 0).refused.is_some());
+    }
+
+    #[test]
+    fn protection_and_the_computer_itself_cannot_be_blocked() {
+        for p in [r"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe", r"C:\Program Files\Windows Defender\MpCmdRun.exe", r"C:\Windows\System32\svchost.exe"] {
+            assert!(matches!(check_program(p), Err(Error::Unsafe(_))), "{p}");
+        }
+        for a in ["127.0.0.1", "::1", "::ffff:127.0.0.1", "0.0.0.0", "224.0.0.1"] {
+            assert!(matches!(check_address(a), Err(Error::Unsafe(_))), "{a}");
+        }
+        assert!(check_address("203.0.113.7").is_ok());
     }
 
     #[test]

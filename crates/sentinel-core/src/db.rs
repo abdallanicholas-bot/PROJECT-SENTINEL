@@ -291,6 +291,14 @@ impl Db {
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
 
+    /// Times without any measurement that are longer than `min`, such as while Sentinel was closed.
+    pub fn gaps(&self, from: Millis, to: Millis, min: Millis) -> Result<Vec<(Millis, Millis)>> {
+        let sql = self.sql.lock();
+        let mut st = sql.prepare("SELECT before, ts FROM (SELECT ts, lag(ts, 1, ?1) OVER (ORDER BY ts) AS before FROM (SELECT ts FROM system_samples WHERE ts BETWEEN ?1 AND ?2 UNION SELECT ?2)) WHERE ts - before > ?3 ORDER BY ts")?;
+        let rows = st.query_map([from, to, min], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn add_process_points(&self, points: &[ProcessPoint]) -> Result<()> {
         let mut sql = self.sql.lock();
         let tx = sql.transaction()?;
@@ -601,6 +609,62 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Synthetic: writes what `days` of monitoring write, without waiting for them. It shows how the database grows and
+    /// that old rows make room for new ones. It says nothing about memory or the processor over that time.
+    fn simulate(days: i64, thin: i64) -> (u64, u64) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("s.db")).unwrap();
+        let fill = |from: i64, to: i64| {
+            let s = SystemSample { cores: vec![12.5; 16], cpu: 12.5, mem_total: 1 << 35, mem_used: 1 << 34, disk_read_bps: 123456.7, net_rx_bps: 65432.1, ..Default::default() };
+            let mut ts = from;
+            while ts < to {
+                db.add_sample(&SystemSample { ts, ..s.clone() }).unwrap();
+                if (ts - from) / (10_000 * thin) % 3 == 0 {
+                    let pts: Vec<ProcessPoint> = (0..20)
+                        .map(|i| ProcessPoint { ts, pid: 1000 + i, start_time: 1, app_key: format!("desktop:application {i}"), name: "application.exe".into(), cpu: 1.5, mem: 1 << 28, disk: 0.0 })
+                        .collect();
+                    db.add_process_points(&pts).unwrap();
+                }
+                ts += 10_000 * thin;
+            }
+        };
+        let (now, day) = (now_ms(), 86_400_000);
+        // The first period is old, the second is recent.
+        fill(now - 2 * days * day, now - days * day);
+        let first = db.sizes().unwrap().0;
+        assert!(db.prune(days as u32, 50_000).unwrap() > 0);
+        fill(now - days * day + 1000, now);
+        assert!(db.integrity_ok().unwrap());
+        (first, db.sizes().unwrap().0)
+    }
+
+    #[test]
+    fn old_measurements_make_room_for_new_ones() {
+        let (first, second) = simulate(7, 60);
+        assert!(second as f64 <= first as f64 * 1.1, "{first} -> {second}");
+    }
+
+    /// cargo test -p sentinel-core --lib seven_simulated_days -- --ignored --nocapture
+    #[test]
+    #[ignore = "writes as much as two weeks of monitoring"]
+    fn seven_simulated_days_at_full_density() {
+        let t = std::time::Instant::now();
+        let (first, second) = simulate(7, 1);
+        println!("7 simulated days: {:.1} MB, after 7 more days: {:.1} MB ({:?})", first as f64 / 1e6, second as f64 / 1e6, t.elapsed());
+        assert!(second as f64 <= first as f64 * 1.1);
+    }
+
+    #[test]
+    fn times_without_measurements_are_found() {
+        let db = Db::memory().unwrap();
+        for ts in [1000, 2000, 90_000, 91_000] {
+            db.add_sample(&SystemSample { ts, ..Default::default() }).unwrap();
+        }
+        assert_eq!(db.gaps(1000, 91_000, 10_000).unwrap(), [(2000, 90_000)]);
+        assert_eq!(db.gaps(0, 200_000, 50_000).unwrap(), [(2000, 90_000), (91_000, 200_000)]);
+        assert_eq!(db.gaps(0, 1500, 10_000).unwrap(), []);
+    }
 
     #[test]
     fn migrations_run_once_and_data_survives_reopen() {

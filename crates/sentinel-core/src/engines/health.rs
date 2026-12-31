@@ -24,6 +24,9 @@ pub struct Category {
 pub struct Health {
     pub day: String,
     pub score: Option<u32>,
+    /// The one problem that limits the total, if there is one.
+    #[serde(default)]
+    pub limited_by: Option<String>,
     pub categories: Vec<Category>,
 }
 
@@ -137,8 +140,17 @@ pub fn evaluate(i: &Input) -> Health {
     let known: Vec<(u32, u32)> = categories.iter().filter_map(|c| Some((c.score?, c.weight))).collect();
     let weight: u32 = known.iter().map(|k| k.1).sum();
     let score = (weight > 0).then(|| (f64::from(known.iter().map(|(s, w)| s * w).sum::<u32>()) / f64::from(weight)).round() as u32);
+    // An average hides a single serious problem, so the worst one sets an upper limit.
+    let worst = categories.iter().flat_map(|c| &c.reasons).max_by_key(|r| r.1);
+    let limit = worst.and_then(|(t, p)| match p {
+        40.. => Some((59, t)),
+        25.. => Some((84, t)),
+        _ => None,
+    });
+    let limited_by = limit.filter(|(l, _)| score.is_some_and(|s| s > *l)).map(|(_, t)| t.clone());
+    let score = score.map(|s| s.min(limit.map_or(100, |l| l.0)));
     let day = chrono::DateTime::from_timestamp_millis(i.now).map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string()).unwrap_or_default();
-    Health { day, score, categories }
+    Health { day, score, limited_by, categories }
 }
 
 #[cfg(test)]
@@ -164,7 +176,24 @@ mod tests {
         }
         assert_eq!(h.categories[0].score, Some(75));
         assert_eq!(h.categories[2].reasons, [("1 unexpected shutdown in 7 days".to_string(), 10), ("2 program crashes in 7 days".to_string(), 6)]);
-        assert_eq!(h.score, Some(((75 * 30 + 100 * 20 + 84 * 20 + 100 * 15 + 100 * 15) as f64 / 100.0).round() as u32));
+        assert_eq!((h.score, h.limited_by.as_deref()), (Some(84), Some("Something")), "the average would be 89");
+    }
+
+    #[test]
+    fn one_critical_problem_is_not_averaged_away_and_only_open_ones_count() {
+        let bad = Finding::new("a", Module::Software, "vulnerability", "Bad").rate(Severity::Critical, Confidence::High, Basis::Observed, 1.0);
+        let mut done = bad.clone();
+        done.status = FindingStatus::Resolved;
+        let v = [VolumeInfo::default()];
+        let score = |f: &[Finding]| evaluate(&input(f, &v, Some(&[]))).score.unwrap();
+        assert_eq!(score(&[]), 100);
+        assert_eq!(score(&[done]), 100);
+        assert_eq!(score(std::slice::from_ref(&bad)), 59);
+        let mut all = vec![];
+        for m in [Module::Behavior, Module::Software, Module::Performance, Module::Storage] {
+            all.extend(vec![Finding { module: m, ..bad.clone() }; 5]);
+        }
+        assert!(score(&all) < 40);
     }
 
     #[test]

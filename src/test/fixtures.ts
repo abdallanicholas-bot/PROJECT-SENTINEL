@@ -84,16 +84,71 @@ const processes = [
 ]
 const restored: T.CleanupResult = { id: 'r', ts: NOW, action: 'restore', files: 1, size: 5 * MB, apps: ['Example Browser'], skipped: [], skippedCount: 0 }
 
+const update: T.ActionRequest = { action: 'software.update', appKey: 'desktop:7-zip', version: '24.09' }
+const definition: T.ActionDef = { id: 'software.update', name: 'Update software', description: 'Installs a newer version.', category: 'software', risk: 'moderate', administrator: 'sometimes', reversible: false, rollback: 'The older version is not kept.', verification: 'Sentinel reads the installed version again.' }
+export const action: T.ActionRecord = { id: 'a1', action: 'startup.set', name: 'Stop Helper at startup', category: 'startup', risk: 'low', status: 'completed', target: 'Helper', appKey: editor.key, findingId: null, created: NOW - HOUR, approved: NOW - HOUR, started: NOW - HOUR, finished: NOW - HOUR, confirmation: 'Confirmed.', administrator: false, result: 'Done.', verified: true, verification: 'Windows now lists Helper as off.', error: null, undo: {}, undoNote: 'It can be turned on again.', reverses: null, reversedBy: null }
+const described = { appKey: editor.key, appName: editor.name, publisher: 'Example Corp', signature: 'valid' as const, missing: false, own: false }
+const fwRule: T.FirewallRule = { name: 'Example rule', label: null, description: 'Synthetic.', group: null, outbound: false, block: false, enabled: true, program: 'C:\\Program Files\\Example\\editor.exe', remote: '*', localPorts: '443', protocol: 'TCP', profiles: 'All networks', own: false }
+const day: T.HealthDay = { day: '2026-01-02', score: 71, categories: [{ name: 'Security', score: 55, weight: 30, reasons: [['7-Zip has a known vulnerability', 45]], note: null }, { name: 'Reliability', score: null, weight: 20, reasons: [], note: 'The event log has not been read yet.' }] }
+const specs: T.Specs = { hostName: 'TEST-PC', os: 'Windows 11', osBuild: '26100', cpuModel: 'Example CPU', physicalCores: 2, logicalCores: 4, memTotal: 16 * GB, arch: 'x86_64', elevated: false }
+const health: T.SystemHealth = {
+  current: day,
+  history: [{ ...day, day: '2026-01-01', score: 80 }, day],
+  hardware: { readAt: NOW, manufacturer: 'Example', model: 'Desktop 1', edition: 'Pro', release: '24H2', graphics: [['Example Graphics', '1.0']], drives: [{ name: 'Example SSD', media: 'SSD', bus: 'NVMe', size: 500 * GB, health: 'healthy' }], battery: null, security: [{ name: 'Virus protection', state: 'on', detail: '' }], lastUpdate: ['KB1', '2026-01-01'], missing: [] },
+  log: [{ ts: NOW - HOUR, log: 'Application', source: 'Application Error', eventId: 1000, category: 'app_crash', title: 'editor.exe crashed', detail: 'Version 1.0' }],
+  logDays: 14,
+  firewall: [['Private networks', true]],
+  specs,
+  uptime: 7200,
+}
+const snapshot: T.SnapshotInfo = { id: 's1', name: 'Before the update', ts: NOW - 24 * HOUR, appVersion: '1.2.0', sections: { Software: 3, Startup: 1 }, missing: [] }
+
 /** One entry per backend command. Tests change what they need. */
 export const answers = () => ({
+  action_center: { findings: findings.map((f, i) => ({ ...f, suggestions: i ? [] : [{ label: 'Update to 24.09', description: 'Installs the fixed version.', risk: 'moderate', administrator: 'sometimes', reversible: false, request: update }] })), actions: [action], counts: { open: 3, critical: 0, highPriority: 1, recommended: 1, running: 0, completed: 1, failed: 0, attention: 0 } } as T.ActionCenter,
+  action_definitions: [definition],
+  action_history: [action],
+  action_prepare: { token: 't1', definition, title: 'Update 7-Zip', target: '7-Zip', outcome: 'Version 24.09 replaces version 23.01.', facts: [['Publisher', 'Igor Pavlov']], warnings: ['Close 7-Zip first.'], administrator: true, undoNote: 'The older version is not kept.', reversible: false, refused: null, confirm: 'check', phrase: null } as T.ActionPreview,
+  action_prepare_undo: { token: 't2', definition, title: 'Allow Helper at startup', target: 'Helper', outcome: 'Helper starts with Windows again.', facts: [], warnings: [], administrator: false, undoNote: 'It can be turned off again.', reversible: true, refused: null, confirm: 'click', phrase: null } as T.ActionPreview,
+  action_cancel: null,
+  action_confirm: { ...action, id: 'a2', name: 'Update 7-Zip', category: 'software', verification: 'Version 24.09 is installed now.' } as T.ActionRecord,
+  action_recheck: action,
+  review_finding: null,
+  startup_manager: {
+    entries: [{ ...described, name: 'Helper', command: '"C:\\Program Files\\Example\\editor.exe" --tray', location: 'Registry: current user', exe: null, enabled: true, firstSeen: NOW - HOUR, changeable: true, administrator: false }],
+    tasks: [
+      { ...described, path: '\\Example\\Update', name: 'Example update', enabled: true, author: 'Example Corp', exe: null, arguments: null, trigger: 'At sign-in', lastRun: NOW - HOUR, windows: false },
+      { ...described, path: '\\Microsoft\\Windows\\Task', name: 'Windows task', enabled: true, author: 'Microsoft', exe: null, arguments: null, trigger: 'At startup', lastRun: null, windows: true },
+    ],
+    tasksError: null,
+    services: [{ ...described, name: 'ExampleService', displayName: 'Example Service', state: 'Running', start: 'automatic', path: null }],
+    changes: [{ ts: NOW - HOUR, area: 'startup', item: 'Helper', detail: 'Added' }],
+    checked: NOW,
+  } as T.StartupManager,
+  firewall_view: { profiles: [['Private networks', true], ['Public networks', true]], rules: [{ ...fwRule, name: 'Sentinel: block editor.exe', own: true, block: true, outbound: true }, fwRule, { ...fwRule, name: '@{Example.App_1.0?ms-resource://x}', enabled: false }], checked: NOW } as T.FirewallView,
+  endpoints: [{ appKey: editor.key, addr: '93.184.216.34', firstSeen: NOW - HOUR }],
+  software_history: [{ ts: NOW - HOUR, area: 'software', item: '7-Zip', detail: 'Updated from 22.01 to 23.01' }] as T.Change[],
+  system_health: health,
+  refresh_health: health,
+  data_sources: { online: [{ name: 'National Vulnerability Database', host: 'services.nvd.nist.gov', purpose: 'Published vulnerabilities', state: 'current', lastAttempt: NOW - HOUR, lastSuccess: NOW - HOUR, error: null, entries: 1, note: null }, { name: 'CISA', host: 'www.cisa.gov', purpose: 'Known exploited vulnerabilities', state: 'never', lastAttempt: null, lastSuccess: null, error: null, entries: null, note: null }], onlineAllowed: false, database: { bytes: 5 * MB, tables: [['events', 3]], intact: true } } as T.DataSources,
+  own_components: { components: [{ name: 'Project Sentinel', role: 'program', path: 'C:\\Apps\\project-sentinel.exe', version: '1.2.0', detail: 'The program that is running now.', evidence: ['Same file contents.'], confidence: 'high' }], processes: [], cpu: 0.4, mem: 90 * MB, integrity: 'unchanged' } as T.OwnComponents,
+  snapshots: [snapshot],
+  take_snapshot: snapshot,
+  compare_snapshot: { old: snapshot, new: { ...snapshot, id: 'now', name: 'Now', ts: NOW }, differences: [{ section: 'Startup', item: 'Helper', change: 'modified', before: 'off', after: 'on', restore: { action: 'startup.set', location: 'Registry: current user', name: 'Helper', command: 'x', enabled: false } }, { section: 'Software', item: '7-Zip', change: 'modified', before: '22.01', after: '23.01', restore: null }], notCompared: [] } as T.Comparison,
+  delete_snapshot: null,
+  export_snapshot: 'C:\\Users\\test\\Documents\\Sentinel Reports\\Sentinel snapshot 1.json',
+  rules: [{ id: 'storage_free', name: 'Low storage', kind: 'storage_free', threshold: 10, enabled: true, quietHours: 24, lastTriggered: null, lastMessage: null }] as T.MaintenanceRule[],
+  save_rules: [] as T.MaintenanceRule[],
+  diagnostics: { sentinel: '1.2.0', findings: { 'cpu open': 1 } },
+  export_diagnostics: 'C:\\Users\\test\\Documents\\Sentinel Reports\\Sentinel diagnostics 1.json',
   overview: { health: 71, pressure: 5, sample: sample(NOW), volumes: [volume], processCount: 5, appCount: 3, connectionCount: 1, security: { critical: 0, high: 1, medium: 1, low: 0, unverified: 0 }, outdated: 1, updatesChecked: NOW - HOUR, vulnUpdated: NOW - HOUR, investigations: 1, recommendations: findings.slice(0, 3), openFindings: 3, events, cleanup: null } as T.Overview,
   recent_samples: samples,
   samples,
   process_points: samples.slice(0, 5).map((s) => ({ ts: s.ts, pid: 20, startTime: 1, appKey: editor.key, name: 'editor.exe', cpu: 10, mem: 900 * MB, disk: 0 })) as T.ProcessPoint[],
-  specs: { hostName: 'TEST-PC', os: 'Windows 11', osBuild: '26100', cpuModel: 'Example CPU', physicalCores: 2, logicalCores: 4, memTotal: 16 * GB, arch: 'x86_64', elevated: false } as T.Specs,
+  specs,
   status: { started: NOW, sources: { processes: { ok: true, lastSuccess: NOW, lastError: null, failures: 0 }, 'network connections': { ok: false, lastSuccess: null, lastError: 'Access was denied', failures: 2 } } } as T.SourceStatus,
   processes,
-  process_detail: { process: processes[1], children: [processes[2]], ancestors: [processes[0]], connections: [connection('editor.exe', {})], file: { path: 'C:\\Program Files\\Example\\editor.exe', company: 'Example Corp', product: 'Editor', description: 'Text Editor', version: '1.0', size: 5 * MB, signature: { status: 'valid', signer: 'Example Corp', detail: '' } }, history: [] } as T.ProcessDetail,
+  process_detail: { process: processes[1], children: [processes[2]], ancestors: [processes[0]], connections: [connection('editor.exe', {})], file: { path: 'C:\\Program Files\\Example\\editor.exe', company: 'Example Corp', product: 'Editor', description: 'Text Editor', version: '1.0', size: 5 * MB, signature: { status: 'valid', signer: 'Example Corp', detail: '' } }, services: [], history: [] } as T.ProcessDetail,
   connections: [connection('editor.exe', {}), connection('svchost.exe', { pid: 31, appKey: null, remoteAddr: null, remotePort: null, localPort: 135, state: 'Listening', scope: 'listening' })],
   address_owner: { network: 'EXAMPLE-NET', organization: 'Example Hosting', country: 'US', range: '93.184.216.0 - 93.184.216.255' },
   applications: [
@@ -106,9 +161,9 @@ export const answers = () => ({
   events,
   findings,
   set_finding_status: null,
-  investigations: [{ id: 'inv:1', title: 'Text Editor: 2 related findings', summary: 'Two things happened close together.', uncertainty: 'Being close in time does not prove a cause.', appKey: editor.key, appName: editor.name, score: 63, severity: 'high', confidence: 'medium', modules: ['behavior', 'software'], findings: findings.slice(0, 2), timeline: events, nextSteps: ['Look at the timeline.'], firstSeen: NOW - HOUR, lastSeen: NOW }] as T.Investigation[],
+  investigations: [{ id: 'inv:1', title: 'Text Editor: 2 related findings', summary: 'Two things happened close together.', uncertainty: 'Being close in time does not prove a cause.', appKey: editor.key, appName: editor.name, score: 63, severity: 'high', confidence: 'medium', modules: ['behavior', 'software'], findings: findings.slice(0, 2), timeline: events, gaps: [[NOW - 50 * 60_000, NOW - 30 * 60_000]], nextSteps: ['Look at the timeline.'], firstSeen: NOW - HOUR, lastSeen: NOW }] as T.Investigation[],
   software: [software(zip, { high: 1, knownExploited: 1, vendorUrl: 'https://www.7-zip.org/', update: { name: '7-Zip', id: '7zip.7zip', installed: '23.01', available: '24.09', appKey: zip.key, certain: true }, coverage: { checked: true, outdated: false, lastChecked: NOW - HOUR, identified: true, confidence: 'high', incomparable: 0 } }), software(editor), software(runtime)],
-  vulnerabilities: { matches: [match], lastUpdate: NOW - HOUR, lastUpdateCheck: NOW - HOUR } as T.Vulnerabilities,
+  vulnerabilities: { exploited: {}, coverage: [{ key: zip.key, name: zip.name, version: '23.01', state: 'covered', lastChecked: NOW - HOUR, matches: 1, incomparable: 0 }, { key: editor.key, name: editor.name, version: '1.0', state: 'not_covered', lastChecked: null, matches: 0, incomparable: 0 }], matches: [match], lastUpdate: NOW - HOUR, lastUpdateCheck: NOW - HOUR } as T.Vulnerabilities,
   refresh_inventory: null,
   check_updates: 1,
   update_vulnerabilities: { running: false, done: 1, total: 1, current: '', errors: [] } as T.TaskState,

@@ -18,6 +18,7 @@ pub const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("update", "ms-settings:windowsupdate"),
     ("storage", "ms-settings:storagesense"),
     ("network", "ms-settings:network-status"),
+    ("firewall", "windowsdefender://network/"),
     ("privacy", "ms-settings:privacy"),
     ("camera", "ms-settings:privacy-webcam"),
     ("microphone", "ms-settings:privacy-microphone"),

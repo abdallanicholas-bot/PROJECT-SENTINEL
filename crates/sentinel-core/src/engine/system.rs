@@ -166,7 +166,7 @@ impl Engine {
         (self.emit)("health", Value::Null);
     }
 
-    fn current_health(&self) -> Result<health::Health> {
+    pub(super) fn current_health(&self) -> Result<health::Health> {
         let findings = self.db.findings(Some(FindingStatus::Open))?;
         let volumes = self.live.read().volumes.clone();
         let checked = self.db.get::<Millis>("vuln_updated")?.is_some();
@@ -251,7 +251,8 @@ impl Engine {
         n.into_iter()
             .filter(|(_, n)| *n >= MANY_CHILDREN)
             .filter_map(|(pid, n)| l.processes.iter().find(|p| p.pid == pid).map(|p| (p, n)))
-            .filter(|(p, _)| p.own.is_none() && !p.exe.as_deref().is_some_and(in_windows))
+            // Windows hides the path of its own protected processes, such as services.exe with its 100 and more services.
+            .filter(|(p, _)| p.own.is_none() && p.exe.as_deref().is_some_and(|e| !in_windows(e)))
             .map(|(p, n)| {
                 Finding::new(format!("perf:children:{}", p.app_key), Module::Performance, "many_children", format!("{} has started {n} processes", p.app_name))
                     .explain(
@@ -419,7 +420,7 @@ impl Engine {
                 "update_available" | "stale_vulnerabilities" => Module::Software,
                 _ => Module::Performance,
             };
-            let n = Notification { id: 0, ts: now, module, severity: Severity::Low, title: r.name.clone(), body: text, finding_id: None, read: false };
+            let n = Notification { id: 0, ts: now, module, severity: Severity::Low, title: r.name.clone(), body: text, finding_id: Some(format!("rule:{}", r.id)), read: false };
             if self.record("notifications", self.db.add_notification(&n)).is_some() {
                 (self.emit)("notification", json!({ "title": n.title, "body": n.body, "desktop": self.settings().notifications.desktop }));
             }

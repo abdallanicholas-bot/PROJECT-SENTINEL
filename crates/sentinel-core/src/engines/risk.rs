@@ -77,15 +77,6 @@ pub fn score(f: &mut Finding, ctx: Context) {
     };
 }
 
-/// 0-100 health: the worst open problem dominates, others add a little.
-pub fn health(findings: &[Finding], pressure: f32) -> u32 {
-    let mut scores: Vec<f32> = findings.iter().filter(|f| f.status == FindingStatus::Open && f.score >= 20).map(|f| f.score as f32).collect();
-    scores.sort_by(|a, b| b.total_cmp(a));
-    let worst = scores.first().copied().unwrap_or(0.0) * 0.45;
-    let rest = (scores.iter().skip(1).sum::<f32>() * 0.04).min(20.0);
-    (100.0 - worst - rest - pressure * 0.15).clamp(0.0, 100.0).round() as u32
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Rule {
@@ -107,7 +98,7 @@ pub fn methodology() -> Vec<Rule> {
         r("Scores map to three recommendation classes", "0-19 is informational, 20-54 is recommended and 55 or more requires attention."),
         r(
             "System health",
-            "Health starts at 100. The most serious open finding removes 45% of its score, each further finding removes 4% of its score (20 at most), and current resource pressure removes up to 15.",
+            "Security counts 30%, software and reliability 20% each, performance and storage 15% each. Every part starts at 100 and loses the points listed on the System Health page. A part without data is left out instead of counting as good. One problem that costs 25 points or more limits the total to 84, and one that costs 40 or more limits it to 59.",
         ),
     ]
 }
@@ -153,16 +144,5 @@ mod tests {
     fn exploited_critical_vulnerabilities_require_attention() {
         let x = scored(f(Severity::Critical, Confidence::High, Module::Software), Context { known_exploited: true, ..Default::default() });
         assert_eq!((x.score, x.class), (100, RecommendationClass::RequiresAttention));
-    }
-
-    #[test]
-    fn health_reflects_open_findings_only() {
-        assert_eq!(health(&[], 0.0), 100);
-        let bad = scored(f(Severity::Critical, Confidence::High, Module::Software), Context::default());
-        let mut done = bad.clone();
-        done.status = FindingStatus::Resolved;
-        assert!(health(std::slice::from_ref(&bad), 0.0) < 65);
-        assert_eq!(health(&[done], 0.0), 100);
-        assert!(health(&vec![bad; 50], 100.0) < 40);
     }
 }

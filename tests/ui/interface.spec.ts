@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { installBackend } from '../../src/test/backend'
 import { answers } from '../../src/test/fixtures'
 
-const SECTIONS = ['Overview', 'Performance', 'Processes', 'Application Security', 'Network Activity', 'Software & Vulnerabilities', 'Storage & Cleanup', 'Investigations', 'Reports', 'Settings']
+const SECTIONS = ['Overview', 'Action Center', 'Performance', 'Processes', 'System Health', 'Application Security', 'Network Activity', 'Firewall Management', 'Vulnerabilities', 'Startup Manager', 'Software Management', 'Storage & Cleanup', 'System Snapshots', 'Investigations', 'Reports', 'Settings']
 const errors: string[] = []
 
 async function start(page: Page, path = '', change?: (a: ReturnType<typeof answers>) => void) {
@@ -41,7 +41,7 @@ for (const theme of ['dark', 'light'] as const)
         a.software.push({ ...a.software[0], ...long, key: 'long' })
         a.applications.push({ ...a.applications[0], ...long, key: 'long' })
       })
-      for (const s of ['overview', 'performance', 'processes', 'security', 'network', 'software', 'storage', 'investigations', 'reports', 'settings']) {
+      for (const s of ['overview', 'actions', 'performance', 'processes', 'health', 'security', 'network', 'firewall', 'vulnerabilities', 'startup', 'software', 'storage', 'snapshots', 'investigations', 'reports', 'settings']) {
         await page.goto(`/#/${s}`)
         await page.waitForTimeout(250)
         const over = await page.evaluate(() => [document.documentElement, document.querySelector('main')!].map((e) => e.scrollWidth - e.clientWidth))
@@ -142,8 +142,7 @@ test('software shows its version, update and honest coverage', async ({ page }) 
   await expect(table.getByRole('row', { name: /Text Editor/ })).toContainText('Not matched to the database')
   await table.getByText('7-Zip').click()
   await expect(page.getByRole('dialog', { name: '7-Zip' })).toContainText('winget upgrade --id 7zip.7zip --exact')
-  await page.keyboard.press('Escape')
-  await page.getByRole('tab', { name: /Vulnerabilities/ }).click()
+  await page.goto('/#/vulnerabilities')
   await page.getByText('CVE-2099-0001').click()
   await expect(page.getByRole('dialog')).toContainText('Name and publisher match.')
 })
@@ -204,4 +203,40 @@ test('the notice of a new version fits a small window and leads to the settings'
   await expect(page.getByRole('button', { name: 'Check for updates' })).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: 'test-results/shots/update-available.png' })
+})
+
+test('every view inside the new sections fits a small window', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 560 })
+  await start(page)
+  for (const s of ['actions', 'health', 'vulnerabilities', 'startup', 'software']) {
+    await page.goto(`/#/${s}`)
+    const tabs = page.getByRole('main').getByRole('tab')
+    await expect(tabs.first()).toBeVisible()
+    for (let i = 0; i < (await tabs.count()); i++) {
+      await tabs.nth(i).click()
+      await page.waitForTimeout(100)
+      expect(await page.evaluate(() => document.querySelector('main')!.scrollWidth - document.querySelector('main')!.clientWidth), `${s} ${i}`).toBe(0)
+      await page.screenshot({ path: `test-results/shots/view-${s}-${i}.png` })
+    }
+  }
+})
+
+test('a firewall rule is described before it is created', async ({ page }) => {
+  await start(page, 'firewall')
+  await page.getByRole('button', { name: 'Block a program or address' }).click()
+  const d = page.getByRole('dialog', { name: 'Block a program or an address' })
+  await expect(d.getByRole('button', { name: 'Preview' })).toBeDisabled()
+  await d.getByLabel('Address').fill('203.0.113.7')
+  await d.getByRole('button', { name: 'Preview' }).click()
+  expect(await calls(page, 'action_prepare')).toEqual([{ request: { action: 'firewall.block', program: null, address: '203.0.113.7', outbound: true }, finding: null }])
+  expect(await calls(page, 'action_confirm')).toEqual([])
+  await page.screenshot({ path: 'test-results/shots/action-dialog.png' })
+})
+
+test('a snapshot is compared and a switch can be put back', async ({ page }) => {
+  await start(page, 'snapshots')
+  await page.getByLabel('Compare Before the update with').selectOption('now')
+  await expect(page.getByRole('list', { name: 'Differences' }).getByRole('listitem')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Put back' }).click()
+  expect(await calls(page, 'action_prepare')).toMatchObject([{ request: { action: 'startup.set', enabled: false } }])
 })

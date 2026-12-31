@@ -5,8 +5,12 @@ import type { CleanupResult, VolumeDetail } from '../lib/types'
 import { healthText } from './Overview'
 import { consumers } from './Performance'
 import { matches, tree } from './Processes'
-import { coverageText } from './Software'
+import { coverageText } from './Vulnerabilities'
 import { forecastText, resultText, trail } from './Storage'
+import { filterFindings } from './ActionCenter'
+import { ruleName } from './Firewall'
+import { compareDays } from './Health'
+import { byApplication } from './Processes'
 
 const a = answers()
 
@@ -75,4 +79,35 @@ describe('folder trail', () => {
     expect(trail(t, 'C:\\Users\\test\\Videos\\Trips').map((n) => n.name)).toEqual(['test', 'Videos', 'Trips'])
     expect(trail(t, 'C:\\Users\\test\\Videos2')).toEqual([])
   })
+})
+
+it('filters findings by review, severity and action', () => {
+  const all = answers().action_center.findings
+  const base = { text: '', severity: 'all', module: 'all', status: 'open', cls: 'all', actionable: false, days: 'all' } as const
+  expect(filterFindings(all, base)).toHaveLength(3)
+  expect(filterFindings(all, { ...base, severity: 'high' })).toHaveLength(1)
+  expect(filterFindings(all, { ...base, actionable: true })).toHaveLength(1)
+  expect(filterFindings(all, { ...base, status: 'acknowledged' })).toHaveLength(0)
+  expect(filterFindings([{ ...all[0], review: 'acknowledged' }], { ...base, status: 'acknowledged' })).toHaveLength(1)
+  expect(filterFindings(all, { ...base, days: '1' }, Date.now() + 3 * 86_400_000)).toHaveLength(0)
+})
+
+it('sums the processes of an application', () => {
+  const p = answers().processes.map((x) => ({ ...x, appKey: 'one' }))
+  const [g] = byApplication(p)
+  expect(g.count).toBe(5)
+  expect(g.mem).toBe(p.reduce((n, x) => n + x.mem, 0))
+})
+
+it('names firewall rules of store apps even without their text', () => {
+  const [, plain, store] = answers().firewall_view.rules
+  expect(ruleName(plain)).toBe('Example rule')
+  expect(ruleName(store)).toBe('Example.App')
+  expect(ruleName({ ...store, label: 'Example' })).toBe('Example')
+})
+
+it('compares health only when both days have a score', () => {
+  const [a, b] = answers().system_health.history
+  expect(compareDays([a, b])).toBe('9 points lower than on 2026-01-01.')
+  expect(compareDays([{ ...a, score: null }, b])).toBeUndefined()
 })
