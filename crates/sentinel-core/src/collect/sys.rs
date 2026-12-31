@@ -5,7 +5,7 @@ use crate::{
     model::*,
 };
 use parking_lot::Mutex;
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{collections::HashMap, time::Instant};
 use sysinfo::{Networks, ProcessesToUpdate, System};
 use windows_sys::Win32::System::{Performance::*, ProcessStatus::*};
 
@@ -171,8 +171,7 @@ struct ProcState {
 pub struct Sampler {
     state: Mutex<SysState>,
     procs: Mutex<ProcState>,
-    /// Empty until Windows has opened the counters.
-    pdh: Arc<Mutex<Option<Pdh>>>,
+    pdh: Mutex<Option<Pdh>>,
 }
 
 fn sysinfo_err(e: impl std::fmt::Display) -> Error {
@@ -183,18 +182,10 @@ impl Sampler {
     pub fn new() -> Result<Self> {
         let mut sys = System::new().map_err(sysinfo_err)?;
         sys.refresh_cpu_usage();
-        // The first use of performance counters can take a long time on some computers, and the window waits for
-        // this function. The lock is taken only afterwards, so samples do not wait either.
-        let pdh = Arc::new(Mutex::new(None));
-        let slot = pdh.clone();
-        std::thread::Builder::new().name("sentinel-counters".into()).spawn(move || {
-            let opened = Pdh::open();
-            *slot.lock() = opened;
-        })?;
         Ok(Self {
             state: Mutex::new(SysState { sys, nets: Networks::new_with_refreshed_list().map_err(sysinfo_err)?, last_net: Instant::now() }),
             procs: Mutex::new(ProcState { sys: System::new().map_err(sysinfo_err)?, totals: process_totals()?, last: Instant::now() }),
-            pdh,
+            pdh: Mutex::new(Pdh::open()),
         })
     }
 
@@ -327,18 +318,6 @@ mod tests {
         assert!(system.mem > 0 && system.start_time > 0, "{system:?}");
         let me = p.iter().find(|p| p.pid == std::process::id()).unwrap();
         assert!(now_ms() as u64 / 1000 - me.start_time < 600);
-    }
-
-    #[test]
-    fn counters_arrive_after_the_start() {
-        let s = Sampler::new().unwrap();
-        let started = Instant::now();
-        while s.pdh.lock().is_none() {
-            assert!(started.elapsed().as_secs() < 180, "the counters were not opened");
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        assert!(s.sample().unwrap().disk_active.is_some());
     }
 
     #[test]

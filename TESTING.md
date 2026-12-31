@@ -13,7 +13,7 @@
 
 | Suite | Passed | Failed |
 | --- | --- | --- |
-| Core unit tests | 100 | 0 |
+| Core unit tests | 99 | 0 |
 | Core integration tests | 13 | 0 |
 | Interface unit tests | 31 | 0 |
 | Browser tests | 17 | 0 |

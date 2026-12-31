@@ -17,7 +17,3 @@
 - Interface with ten sections, dark and light themes and a notification center.
 - `live` example that runs the engine and prints its results.
 - Desktop program with notification area icon and Windows notifications, installer and portable version.
-
-### Fixed
-
-- The window could stay blank for a long time at the start while Windows prepared its performance counters. They are now opened in the background.
