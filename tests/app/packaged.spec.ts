@@ -15,6 +15,7 @@ let page: Page
 const errors: string[] = []
 
 async function launch() {
+  const started = Date.now()
   program = spawn(exe, [], { env: { ...process.env, SENTINEL_DATA_DIR: dir, WEBVIEW2_USER_DATA_FOLDER: join(dir, 'webview'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` } })
   // Attaching before the page has loaded would interrupt its navigation.
   const loaded = () => fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()).then((l: { url: string; title: string }[]) => l.some((x) => x.url.includes('tauri.localhost') && x.title === 'Project Sentinel'), () => false)
@@ -23,6 +24,7 @@ async function launch() {
     const log = join(dir, 'sentinel.log')
     throw new Error(`The window did not load. Exit code: ${program.exitCode}. Files: ${readdirSync(dir).join(', ')}. Browser: ${pages}. Log: ${existsSync(log) ? readFileSync(log, 'utf8') : 'none'}`)
   })
+  console.log(`${process.env.GITHUB_ACTIONS ? '\n::notice::' : ''}The window loaded after ${Date.now() - started} ms`)
   await expect(async () => {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`)
   }).toPass({ timeout: 40_000 })
@@ -53,7 +55,12 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await stop()
   await new Promise((r) => setTimeout(r, 1500))
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+  // WebView2 can hold its files for a moment longer. A leftover temporary folder says nothing about Sentinel.
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+  } catch (e) {
+    console.warn(`The test folder was not removed: ${e}`)
+  }
 })
 
 test('every section opens with real data and without errors', async () => {

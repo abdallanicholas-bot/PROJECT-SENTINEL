@@ -26,6 +26,7 @@ In a 40-second measurement with the Overview open, the program used about 0.3% C
 
 ## Known limits
 
+- The first start waits for WebView2 to create its window: 6 to 11 seconds on the test computers of GitHub. Once, the window was still blank after 40 seconds. The cause is not known, and it did not happen again in 16 measured starts.
 - Without administrator rights, Windows hides the path, publisher and details of some system processes. Their CPU, memory and I/O are shown.
 - Data volume per connection or per process is not available. The I/O figure of a process counts files, network and devices together.
 - Connections are read at intervals, so very short ones can be missed.

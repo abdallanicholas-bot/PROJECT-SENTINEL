@@ -12,5 +12,5 @@ export default defineConfig({
     // Runs against the packaged application. See TESTING.md.
     { name: 'app', testDir: 'tests/app', workers: 1, timeout: 120_000 },
   ],
-  webServer: process.argv.includes('--project=app') ? undefined : { command: 'npx vite preview', url: 'http://localhost:4173', reuseExistingServer: false },
+  webServer: process.argv.join(' ').match(/--project[= ]app/) ? undefined : { command: 'npx vite preview', url: 'http://localhost:4173', reuseExistingServer: false },
 })
