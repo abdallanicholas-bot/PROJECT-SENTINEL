@@ -16,8 +16,6 @@ The program is not signed yet, so Windows may show "Windows protected your PC". 
 
 To remove it, open Windows Settings, then **Installed apps**.
 
-If the release page is empty, no version has been published yet. Use the way below.
-
 ### From the source code
 
 1. On the GitHub page, choose **Code**, then **Download ZIP**.
