@@ -474,3 +474,266 @@ export interface SourceStatus {
   sources: Record<string, { ok: boolean; lastSuccess: number | null; lastError: string | null; failures: number }>
   started: number
 }
+
+export type Risk = 'informational' | 'low' | 'moderate' | 'high'
+export type ActionStatus = 'pending' | 'approved' | 'running' | 'completed' | 'failed' | 'cancelled' | 'reversed' | 'requires_attention'
+
+/** What the interface may ask for. The backend decides whether it is allowed. */
+export type ActionRequest =
+  | { action: 'process.close' | 'process.terminate'; pid: number; startTime: number }
+  | { action: 'startup.set'; location: string; name: string; command: string; enabled: boolean }
+  | { action: 'task.set'; path: string; enabled: boolean }
+  | { action: 'service.set'; name: string; automatic: boolean }
+  | { action: 'software.update'; appKey: string; version: string }
+  | { action: 'software.uninstall'; appKey: string }
+  | { action: 'firewall.block'; program: string | null; address: string | null; outbound: boolean }
+  | { action: 'firewall.set'; name: string; enabled: boolean }
+  | { action: 'firewall.remove'; name: string }
+  | { action: 'settings.restore'; snapshot: string }
+
+export interface ActionDef {
+  id: string
+  name: string
+  description: string
+  category: string
+  risk: Risk
+  administrator: 'none' | 'sometimes' | 'always'
+  reversible: boolean
+  rollback: string
+  verification: string
+}
+
+export interface ActionPreview {
+  token: string
+  definition: ActionDef
+  title: string
+  target: string
+  outcome: string
+  facts: [string, string][]
+  warnings: string[]
+  administrator: boolean
+  undoNote: string
+  reversible: boolean
+  refused: string | null
+  confirm: 'click' | 'check' | 'type'
+  phrase: string | null
+}
+
+export interface ActionRecord {
+  id: string
+  action: string
+  name: string
+  category: string
+  risk: Risk
+  status: ActionStatus
+  target: string
+  appKey: string | null
+  findingId: string | null
+  created: number
+  approved: number | null
+  started: number | null
+  finished: number | null
+  confirmation: string | null
+  administrator: boolean
+  result: string | null
+  verified: boolean | null
+  verification: string | null
+  error: string | null
+  undo: unknown
+  undoNote: string
+  reverses: string | null
+  reversedBy: string | null
+}
+
+export interface Suggestion {
+  label: string
+  description: string
+  risk: Risk
+  administrator: ActionDef['administrator']
+  reversible: boolean
+  request: ActionRequest
+}
+
+export interface CenterFinding extends Finding {
+  suggestions: Suggestion[]
+}
+
+export interface ActionCenter {
+  findings: CenterFinding[]
+  actions: ActionRecord[]
+  counts: { open: number; critical: number; highPriority: number; recommended: number; running: number; completed: number; failed: number; attention: number }
+}
+
+interface Described {
+  appKey: string | null
+  appName: string | null
+  publisher: string | null
+  signature: Signature['status'] | null
+  missing: boolean
+  own: boolean
+}
+
+export interface ManagedEntry extends StartupEntry, Omit<Described, 'appKey' | 'appName'> {
+  firstSeen: number | null
+  changeable: boolean
+  administrator: boolean
+}
+
+export interface ScheduledTask extends Described {
+  path: string
+  name: string
+  enabled: boolean
+  author: string | null
+  exe: string | null
+  arguments: string | null
+  trigger: string
+  lastRun: number | null
+  windows: boolean
+}
+
+export interface ManagedService extends Described {
+  name: string
+  displayName: string
+  state: string
+  start: string | null
+  path: string | null
+}
+
+export interface Change {
+  ts: number
+  area: string
+  item: string
+  detail: string
+}
+
+export interface StartupManager {
+  entries: ManagedEntry[]
+  tasks: ScheduledTask[]
+  tasksError: string | null
+  services: ManagedService[]
+  changes: Change[]
+  checked: number
+}
+
+export interface FirewallRule {
+  name: string
+  label: string | null
+  description: string | null
+  group: string | null
+  outbound: boolean
+  block: boolean
+  enabled: boolean
+  program: string | null
+  remote: string
+  localPorts: string | null
+  protocol: string
+  profiles: string
+  own: boolean
+}
+
+export interface FirewallView {
+  profiles: [string, boolean][]
+  rules: FirewallRule[]
+  checked: number
+}
+
+export interface HealthCategory {
+  name: string
+  score: number | null
+  weight: number
+  reasons: [string, number][]
+  note: string | null
+}
+
+export interface HealthDay {
+  day: string
+  score: number | null
+  categories: HealthCategory[]
+}
+
+export interface LogEvent {
+  ts: number
+  log: string
+  source: string
+  eventId: number
+  category: string
+  title: string
+  detail: string
+}
+
+export interface SystemHealth {
+  current: HealthDay
+  history: HealthDay[]
+  hardware: {
+    readAt: number
+    manufacturer: string | null
+    model: string | null
+    edition: string | null
+    release: string | null
+    graphics: [string, string][]
+    drives: { name: string; media: string; bus: string; size: number; health: 'healthy' | 'warning' | 'critical' | 'unknown' | 'unsupported' }[]
+    battery: { percent: number | null; pluggedIn: boolean; capacityPct: number | null } | null
+    security: { name: string; state: 'on' | 'off' | 'attention' | 'unknown'; detail: string }[]
+    lastUpdate: [string, string] | null
+    missing: string[]
+  } | null
+  log: LogEvent[] | null
+  logDays: number
+  firewall: [string, boolean][] | null
+  specs: Specs
+  uptime: number
+}
+
+export interface DataSource {
+  name: string
+  host: string
+  purpose: string
+  state: 'never' | 'current' | 'stale' | 'failed' | 'failed_since'
+  lastAttempt: number | null
+  lastSuccess: number | null
+  error: string | null
+  entries: number | null
+  note: string | null
+}
+
+export interface DataSources {
+  online: DataSource[]
+  onlineAllowed: boolean
+  database: { bytes: number; tables: [string, number][]; intact: boolean }
+}
+
+export interface SnapshotInfo {
+  id: string
+  name: string
+  ts: number
+  appVersion: string
+  sections: Record<string, number>
+  missing: string[]
+}
+
+export interface Difference {
+  section: string
+  item: string
+  change: 'added' | 'removed' | 'modified'
+  before: string | null
+  after: string | null
+  restore: ActionRequest | null
+}
+
+export interface Comparison {
+  old: SnapshotInfo
+  new: SnapshotInfo
+  differences: Difference[]
+  notCompared: string[]
+}
+
+export interface MaintenanceRule {
+  id: string
+  name: string
+  kind: 'storage_free' | 'update_available' | 'repeated_crashes' | 'new_startup' | 'high_memory' | 'stale_vulnerabilities'
+  threshold: number
+  enabled: boolean
+  quietHours: number
+  lastTriggered: number | null
+  lastMessage: string | null
+}

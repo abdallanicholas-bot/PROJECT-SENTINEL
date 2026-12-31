@@ -6,6 +6,7 @@ pub mod net;
 pub mod sigs;
 pub mod startup;
 pub mod sys;
+pub mod system;
 pub mod win;
 pub mod windows;
 
@@ -48,4 +49,7 @@ pub trait SystemProvider: Send + Sync {
     /// Security-relevant configuration values: `(name, current value)`.
     fn config_state(&self) -> Vec<(String, String)>;
     fn reverse_dns(&self, addr: &str) -> Option<String>;
+    fn hardware(&self) -> Result<system::Hardware>;
+    /// Crashes, failures and errors that Windows recorded during the last days, newest first.
+    fn log_events(&self, days: u32) -> Result<Vec<system::LogEvent>>;
 }

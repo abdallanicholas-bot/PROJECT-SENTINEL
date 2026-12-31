@@ -211,7 +211,13 @@ fn dismissed_findings_stay_dismissed_until_they_get_worse() {
     l.sys.0.lock().volumes[0].free = 700;
     l.engine.tick_volumes();
     assert_eq!(status(), Some(FindingStatus::Resolved));
-    assert!(l.engine.set_finding_status(id, FindingStatus::Resolved).is_err(), "users dismiss; only measurements resolve");
+    // A finding that the user marks as resolved comes back when Sentinel still measures the problem.
+    l.sys.0.lock().volumes[0].free = 80;
+    l.engine.tick_volumes();
+    l.engine.set_finding_status(id, FindingStatus::Resolved).unwrap();
+    assert_eq!(status(), Some(FindingStatus::Resolved));
+    l.engine.tick_volumes();
+    assert_eq!(status(), Some(FindingStatus::Open));
 }
 
 #[test]

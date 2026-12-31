@@ -9,6 +9,10 @@ use crate::{
     settings::Settings,
     storage::{catalog, cleanup::*, safety::KnownDirs, scan},
 };
+mod actions;
+mod system;
+pub use actions::Suggestion;
+
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -101,6 +105,10 @@ pub struct Engine {
     scan: Mutex<ScanState>,
     task: Mutex<TaskState>,
     ownership: Mutex<HashMap<String, Value>>,
+    host: RwLock<Arc<dyn crate::actions::host::ActionHost>>,
+    actions: Mutex<actions::ActionState>,
+    system: Mutex<system::SystemState>,
+    kev: RwLock<HashMap<String, system::Exploited>>,
     folder_activity: Mutex<HashMap<String, (u64, Vec<PathBuf>)>>,
     last_sample_saved: AtomicI64,
     last_points_saved: AtomicI64,
@@ -176,6 +184,10 @@ impl Engine {
             scan: Default::default(),
             task: Default::default(),
             ownership: Default::default(),
+            host: RwLock::new(Arc::new(crate::actions::host::NoHost)),
+            actions: Default::default(),
+            system: Default::default(),
+            kev: Default::default(),
             folder_activity: Default::default(),
             last_sample_saved: AtomicI64::new(0),
             last_points_saved: AtomicI64::new(0),
@@ -186,6 +198,8 @@ impl Engine {
         if let Ok(c) = e.cleaner() {
             c.recover()?;
         }
+        e.recover_actions()?;
+        e.load_kev();
         Ok(e)
     }
 
@@ -205,6 +219,8 @@ impl Engine {
                     (|_| 300_000, |e| e.tick_volumes()),
                     (|_| 3_600_000, |e| e.tick_maintenance()),
                     (|_| 1_800_000, |e| e.tick_sentinel_update()),
+                    (|_| 1_800_000, |e| e.tick_health()),
+                    (|_| 300_000, |e| e.tick_rules()),
                 ],
             ),
         ];
@@ -422,6 +438,7 @@ impl Engine {
         let own: HashSet<u32> = self.live.read().own.keys().copied().collect();
         let mut events = vec![];
         let mut changed = vec![];
+        let mut contacts = vec![];
         {
             let mut t = self.tracked.lock();
             if !t.loaded {
@@ -470,6 +487,9 @@ impl Engine {
                 }
                 t.map.insert(key.clone(), c.clone());
                 if is_new || save_all {
+                    if let (Some(app), Some(addr), "internet") = (&c.app_key, &c.remote_addr, c.scope.as_str()) {
+                        contacts.push((app.clone(), addr.clone()));
+                    }
                     changed.push((key, c.clone()));
                 }
             }
@@ -482,6 +502,7 @@ impl Engine {
             }
         }
         self.record("history storage", self.db.put_connections(&changed));
+        self.record("history storage", contacts.iter().try_for_each(|(app, addr)| self.db.touch_endpoint(app, addr, ts).map(drop)));
         self.live.write().connections = conns;
         self.save_events(events);
         (self.emit)("connections", Value::Null);
@@ -505,10 +526,20 @@ impl Engine {
                 )),
                 Some(old) => {
                     let (added, removed) = behavior::startup_diff(old, &now);
+                    for (e, word) in added.iter().map(|e| (e, "Added")).chain(removed.iter().map(|e| (e, "Removed"))) {
+                        self.record("history storage", self.db.add_change("startup", &e.name, &format!("{word}: {}, {}", e.location, e.command)));
+                    }
+                    for e in &now {
+                        let was = old.iter().find(|o| (&o.location, &o.name, &o.command) == (&e.location, &e.name, &e.command)).map(|o| o.enabled != Some(false));
+                        if was.is_some_and(|w| w != (e.enabled != Some(false))) {
+                            self.record("history storage", self.db.add_change("startup", &e.name, if e.enabled == Some(false) { "Turned off" } else { "Turned on" }));
+                        }
+                    }
                     for a in added {
                         let app = a.exe.as_deref().and_then(|e| self.live.read().index.find(e).map(|a| (a.key.clone(), a.name.clone())));
                         if a.exe.as_deref().is_some_and(|e| self.judge(e).is_own()) {
-                            let ev = Event::new(EventKind::StartupAdded, Severity::Info, "Sentinel now starts with Windows", format!("{}: {}. Sentinel recognised its own program.", a.location, a.command));
+                            let ev =
+                                Event::new(EventKind::StartupAdded, Severity::Info, "Sentinel now starts with Windows", format!("{}: {}. Sentinel recognised its own program.", a.location, a.command));
                             events.push(tag(ev, app.map(|a| a.0)));
                             continue;
                         }
@@ -523,6 +554,7 @@ impl Engine {
             if old.as_ref() != Some(&now) {
                 self.record("history storage", self.db.set("startup_baseline", &now));
             }
+            self.note_startup(&now);
             self.live.write().startup = now;
         }
 
@@ -684,6 +716,7 @@ impl Engine {
             let key = self.own_key();
             f.retain(|f| f.kind != "unusual_activity" || f.app_key != key);
         }
+        f.extend(self.many_children());
         // A minute of grace stops findings from flickering around a threshold.
         self.sync_findings("perf:", f, 60_000);
     }
@@ -721,6 +754,9 @@ impl Engine {
             for o in old.iter().filter(|o| !after.contains(o.key.as_str()) && !still_there(o)) {
                 events.push(Event::new(EventKind::AppRemoved, Severity::Info, format!("{} was removed", o.name), "It is no longer registered as installed.").app(&o.key));
             }
+        }
+        for e in &events {
+            self.record("history storage", self.db.add_change("software", &e.title, &e.detail));
         }
         self.record("history storage", self.db.replace_apps(&apps));
         {
@@ -797,11 +833,27 @@ impl Engine {
         }
         for f in &self.own.folders {
             if f.exists() {
-                parts.push(own::Component { name: "Data folder".into(), role: "folder".into(), path: Some(f.to_string_lossy().into_owned()), version: None, detail: "Created by Sentinel. Cleanup never touches it.".into(), evidence: vec![], confidence: None });
+                parts.push(own::Component {
+                    name: "Data folder".into(),
+                    role: "folder".into(),
+                    path: Some(f.to_string_lossy().into_owned()),
+                    version: None,
+                    detail: "Created by Sentinel. Cleanup never touches it.".into(),
+                    evidence: vec![],
+                    confidence: None,
+                });
             }
         }
         for a in self.own_parts() {
-            parts.push(own::Component { name: a.name, role: "dependency".into(), path: a.install_location, version: a.version, detail: "Checked together with your software when you download vulnerability records.".into(), evidence: vec![], confidence: None });
+            parts.push(own::Component {
+                name: a.name,
+                role: "dependency".into(),
+                path: a.install_location,
+                version: a.version,
+                detail: "Checked together with your software when you download vulnerability records.".into(),
+                evidence: vec![],
+                confidence: None,
+            });
         }
         json!({
             "components": parts,
@@ -844,6 +896,7 @@ impl Engine {
             let is_new = match &old {
                 Some(o) if o.status == FindingStatus::Open => {
                     f.first_seen = o.first_seen;
+                    f.review = o.review.clone();
                     false
                 }
                 Some(o) if o.status == FindingStatus::Dismissed && f.severity <= o.severity => {
@@ -917,14 +970,35 @@ impl Engine {
         self.db.findings(None)
     }
 
+    /// Dismissed findings keep their evidence. A finding that the user marks as resolved opens again if Sentinel still sees it.
     pub fn set_finding_status(&self, id: &str, status: FindingStatus) -> Result<()> {
-        if status == FindingStatus::Resolved {
-            return Err(Error::Invalid("findings resolve on their own when the problem is gone".into()));
+        let _g = self.finding_lock.lock();
+        let mut f = self.db.finding(id)?.ok_or_else(|| Error::NotFound("this finding".into()))?;
+        let word = match status {
+            FindingStatus::Open => "You opened again",
+            FindingStatus::Resolved => "You marked as resolved",
+            FindingStatus::Dismissed => "You dismissed",
+        };
+        f.status = status;
+        self.db.put_finding(&f)?;
+        self.save_events(vec![tag(Event::new(EventKind::ActionRun, Severity::Info, format!("{word}: {}", f.title), ""), f.app_key)]);
+        (self.emit)("findings", Value::Null);
+        Ok(())
+    }
+
+    /// Marks an open finding as seen or as being looked into. It stays open.
+    pub fn review_finding(&self, id: &str, review: Option<&str>) -> Result<()> {
+        if review.is_some_and(|r| !matches!(r, "acknowledged" | "investigating")) {
+            return Err(Error::Invalid("this is not a known state".into()));
         }
         let _g = self.finding_lock.lock();
         let mut f = self.db.finding(id)?.ok_or_else(|| Error::NotFound("this finding".into()))?;
-        f.status = status;
+        f.review = review.map(Into::into);
         self.db.put_finding(&f)?;
+        if let Some(r) = review {
+            let word = if r == "acknowledged" { "You acknowledged" } else { "You are investigating" };
+            self.save_events(vec![tag(Event::new(EventKind::ActionRun, Severity::Info, format!("{word}: {}", f.title), ""), f.app_key)]);
+        }
         (self.emit)("findings", Value::Null);
         Ok(())
     }
@@ -950,7 +1024,7 @@ impl Engine {
             let up = pending_update(&ups, a);
             u.extend(up.map(|x| updates::finding(a, x)));
             // Evaluated against the installed version, so an update clears the finding by itself.
-            if let Some((mut m, _)) = self.record("vulnerability records", vuln::evaluate(&self.db, a, s.include_uncertain_matches)) {
+            if let Some((mut m, _)) = self.record("vulnerability records", self.evaluate_app(a, s.include_uncertain_matches)) {
                 // Uncertain matches stay visible in the list of software. A recommendation needs more.
                 if !s.include_uncertain_matches {
                     m.retain(|m| m.confidence > Confidence::Low);
@@ -981,7 +1055,7 @@ impl Engine {
             .apps()
             .iter()
             .map(|a| {
-                let (m, coverage) = vuln::evaluate(&self.db, a, s.include_uncertain_matches)?;
+                let (m, coverage) = self.evaluate_app(a, s.include_uncertain_matches)?;
                 let sure = || m.iter().filter(|m| m.confidence > Confidence::Low);
                 let n = |sev: Severity| sure().filter(|m| m.cve.severity == sev).count();
                 let note = vuln::unsupported(a);
@@ -1010,10 +1084,14 @@ impl Engine {
         let mut apps = self.live.read().index.apps().to_vec();
         apps.extend(self.own_parts());
         let mut all = vec![];
+        let mut coverage = vec![];
         for a in &apps {
-            all.extend(vuln::evaluate(&self.db, a, s.include_uncertain_matches)?.0);
+            let (m, c) = self.evaluate_app(a, s.include_uncertain_matches)?;
+            coverage.push(json!({ "key": a.key, "name": a.name, "version": a.version, "state": c.state(version::is_known(a.version.as_deref())), "lastChecked": c.last_checked, "matches": m.len(), "incomparable": c.incomparable }));
+            all.extend(m);
         }
-        Ok(json!({ "matches": all, "lastUpdate": self.db.get::<Millis>("vuln_updated")?, "lastUpdateCheck": self.db.get::<Millis>("updates_checked")? }))
+        let exploited: BTreeMap<String, Value> = all.iter().filter_map(|m: &vuln::VulnMatch| Some((m.cve.id.clone(), self.exploited(&m.cve.id)?))).collect();
+        Ok(json!({ "matches": all, "exploited": exploited, "coverage": coverage, "lastUpdate": self.db.get::<Millis>("vuln_updated")?, "lastUpdateCheck": self.db.get::<Millis>("updates_checked")? }))
     }
 
     fn require_online(&self) -> Result<()> {
@@ -1048,6 +1126,7 @@ impl Engine {
         self.begin_task("Windows Package Manager", 1)?;
         let r = updates::check();
         self.end_task();
+        self.note_source(system::WINGET, &r, r.as_ref().ok().map(Vec::len), None);
         let mut u = r?;
         updates::link(&mut u, self.live.read().index.apps());
         self.db.set("updates", &u)?;
@@ -1116,6 +1195,7 @@ impl Engine {
             return Err(Error::NotFound("software that Sentinel can match to the vulnerability database".into()));
         }
         self.begin_task("NIST National Vulnerability Database", apps.len())?;
+        self.update_kev();
         let mut ok = 0;
         for (i, a) in apps.iter().enumerate() {
             if self.stop.load(Ordering::Relaxed) || !self.settings().online_lookups {
@@ -1148,6 +1228,8 @@ impl Engine {
             t.clone()
         };
         (self.emit)("task", serde_json::to_value(&out)?);
+        let state = if ok == 0 { Err(Error::Network(out.errors.first().cloned().unwrap_or_default())) } else { Ok(()) };
+        self.note_source(system::NVD, &state, Some(ok), Some(if ok == apps.len() { "Complete".into() } else { format!("{ok} of {} programs", apps.len()) }));
         if ok == 0 {
             return Err(Error::Network(out.errors.first().cloned().unwrap_or_else(|| "nothing could be checked".into())));
         }
@@ -1206,11 +1288,12 @@ impl Engine {
             cur = x.ppid;
         }
         let conns: Vec<_> = l.connections.iter().filter(|c| c.pid == pid).cloned().collect();
+        let services: Vec<_> = l.services.iter().filter(|s| s.pid == pid).cloned().collect();
         drop(l);
         let file = p.exe.as_deref().map(|e| self.verify(e));
         let to = now_ms();
         let history: Vec<_> = self.db.process_points(to - 6 * 3_600_000, to, Some(&p.app_key))?.into_iter().filter(|x| x.pid == pid && x.start_time == p.start_time).collect();
-        Ok(json!({ "process": p, "children": children, "ancestors": ancestors, "connections": conns, "file": file, "history": history }))
+        Ok(json!({ "process": p, "children": children, "ancestors": ancestors, "connections": conns, "services": services, "file": file, "history": history }))
     }
 
     pub fn connections(&self, include_closed: bool) -> Result<Vec<Connection>> {
@@ -1295,7 +1378,7 @@ impl Engine {
             let note = if signed { "" } else { " This build has no digital signature, so Windows cannot confirm its publisher." };
             observations.insert(0, behavior::Observation { text: format!("This is Sentinel itself. {}{note}", evidence.join(" ")), level: "ordinary".into(), basis: Basis::Observed });
         }
-        let (vulns, coverage) = vuln::evaluate(&self.db, &app, self.settings().include_uncertain_matches)?;
+        let (vulns, coverage) = self.evaluate_app(&app, self.settings().include_uncertain_matches)?;
         let (vendor_url, support_note) = (vuln::identify(&app).and_then(|p| p.url), vuln::unsupported(&app));
         Ok(json!({
             "app": app, "file": file, "processes": procs, "startup": startup, "events": events, "connections": connections, "findings": findings,
@@ -1481,6 +1564,9 @@ impl Engine {
         let r = self.cleaner()?.execute(&plan, c, &running);
         if matches!(r, Err(Error::ConfirmationRequired(_))) {
             *self.plan.lock() = Some(plan);
+        } else {
+            let title = if c.allow_permanent && plan.permanent_reason.is_some() { "Delete files permanently" } else { "Clean up files" };
+            self.audit("cleanup.run", title.into(), format!("{} files", plan.file_count), "Confirmed in the cleanup preview", &r);
         }
         r
     }
@@ -1494,12 +1580,18 @@ impl Engine {
 
     pub fn restore(&self, ids: &[String]) -> Result<CleanupResult> {
         let _g = self.cleaning.lock();
-        self.cleaner()?.restore(ids)
+        let r = self.cleaner()?.restore(ids);
+        self.audit("cleanup.restore", "Restore files from quarantine".into(), format!("{} files", ids.len()), "Confirmed with a click", &r);
+        r
     }
 
     pub fn purge(&self, ids: &[String], confirmed_count: usize) -> Result<CleanupResult> {
         let _g = self.cleaning.lock();
-        self.cleaner()?.purge(ids, confirmed_count)
+        let r = self.cleaner()?.purge(ids, confirmed_count);
+        if !matches!(r, Err(Error::ConfirmationRequired(_))) {
+            self.audit("cleanup.purge", "Delete files from quarantine".into(), format!("{} files", ids.len()), "Confirmed with the number of files", &r);
+        }
+        r
     }
 
     pub fn cleanup_history(&self) -> Result<Vec<CleanupResult>> {

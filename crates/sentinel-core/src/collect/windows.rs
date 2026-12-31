@@ -13,7 +13,7 @@ impl WindowsProvider {
     }
 }
 
-fn elevated() -> bool {
+pub fn elevated() -> bool {
     // Only administrators can open the service manager with full access.
     use windows_sys::Win32::System::Services::*;
     unsafe {
@@ -99,5 +99,11 @@ impl SystemProvider for WindowsProvider {
     }
     fn reverse_dns(&self, addr: &str) -> Option<String> {
         net::reverse_dns(addr)
+    }
+    fn hardware(&self) -> Result<system::Hardware> {
+        Ok(system::hardware())
+    }
+    fn log_events(&self, days: u32) -> Result<Vec<system::LogEvent>> {
+        system::log_events(days)
     }
 }

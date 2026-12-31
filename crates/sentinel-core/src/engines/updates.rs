@@ -1,5 +1,5 @@
 //! Available updates, as reported by the Windows Package Manager (winget).
-//! Sentinel only reads the list. It never installs or downloads anything.
+//! Reading the list changes nothing. Installing an update is an action that the user confirms, see [`crate::actions`].
 use super::version;
 use crate::{
     collect::win::env_dir,
@@ -84,15 +84,10 @@ pub fn winget_path() -> Option<std::path::PathBuf> {
     env_dir("LOCALAPPDATA").map(|d| d.join(r"Microsoft\WindowsApps\winget.exe")).filter(|p| std::fs::symlink_metadata(p).is_ok())
 }
 
-pub fn check() -> Result<Vec<UpdateInfo>> {
+/// Runs winget with separate arguments and returns its exit code and output.
+pub fn run(args: &[&str], limit: Duration) -> Result<(Option<i32>, String)> {
     let exe = winget_path().ok_or_else(|| Error::Unavailable("Windows Package Manager", "winget is not installed. It is part of App Installer in the Microsoft Store.".into()))?;
-    let mut child = Command::new(exe)
-        .args(["upgrade", "--include-unknown", "--disable-interactivity", "--source", "winget"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(0x0800_0000)
-        .spawn()?;
+    let mut child = Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn()?;
     let mut pipe = child.stdout.take().ok_or_else(|| Error::Unavailable("Windows Package Manager", "no output".into()))?;
     let reader = std::thread::spawn(move || {
         let mut buf = vec![];
@@ -104,18 +99,23 @@ pub fn check() -> Result<Vec<UpdateInfo>> {
         if let Some(s) = child.try_wait()? {
             break s;
         }
-        if started.elapsed() > Duration::from_secs(120) {
+        if started.elapsed() > limit {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(Error::Unavailable("Windows Package Manager", "it did not answer within two minutes".into()));
+            return Err(Error::Unavailable("Windows Package Manager", format!("it did not finish within {} minutes", limit.as_secs() / 60)));
         }
         std::thread::sleep(Duration::from_millis(100));
     };
     let text = String::from_utf8_lossy(&reader.join().unwrap_or_default()).into_owned();
+    Ok((status.code(), text))
+}
+
+pub fn check() -> Result<Vec<UpdateInfo>> {
+    let (code, text) = run(&["upgrade", "--include-unknown", "--disable-interactivity", "--source", "winget"], Duration::from_secs(120))?;
     let v = parse(&text);
     // This exit code means "no applicable update", which is good news rather than a failure.
-    let none = status.code() == Some(0x8A15002Bu32 as i32);
-    if v.is_empty() && !status.success() && !none {
+    let none = code == Some(0x8A15002Bu32 as i32);
+    if v.is_empty() && code != Some(0) && !none {
         let last: String = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("no details").chars().take(200).collect();
         return Err(Error::Unavailable("Windows Package Manager", format!("{last}. If it asks you to accept source terms, run \"winget upgrade\" once in a terminal.")));
     }
@@ -124,10 +124,13 @@ pub fn check() -> Result<Vec<UpdateInfo>> {
 
 pub fn finding(app: &Application, u: &UpdateInfo) -> Finding {
     Finding::new(format!("update:{}", app.key), Module::Software, "outdated", format!("An update is available for {}", app.name))
-        .explain(format!("Version {} is installed and {} is available.", u.installed, u.available), "Updates often fix security problems and errors. Sentinel does not install updates for you.")
+        .explain(format!("Version {} is installed and {} is available.", u.installed, u.available), "Updates often fix security problems and errors. Nothing is installed until you choose to.")
         .evidence(vec![format!("Windows Package Manager lists {} {}", u.id, u.available)])
         .rate(Severity::Low, if u.certain { Confidence::High } else { Confidence::Low }, Basis::Observed, 0.6)
-        .steps(&["Update from inside the application, or from the vendor's website.", &format!("Advanced: run \"winget upgrade --id {} --exact\" in a terminal.", u.id)])
+        .steps(&[
+            "Review and install the update here, update from inside the application, or use the vendor's website.",
+            &format!("Advanced: run \"winget upgrade --id {} --exact\" in a terminal.", u.id),
+        ])
         .app(&app.key, &app.name)
 }
 

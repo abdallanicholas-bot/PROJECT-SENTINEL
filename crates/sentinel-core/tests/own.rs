@@ -86,7 +86,13 @@ fn pc(folder: &str) -> Pc {
         executables: vec![path.clone()],
         ..Default::default()
     };
-    let web = Application { key: "desktop:webview".into(), name: "Microsoft Edge WebView2 Runtime".into(), publisher: Some("Microsoft Corporation".into()), version: Some("159.0.1.2".into()), ..Default::default() };
+    let web = Application {
+        key: "desktop:webview".into(),
+        name: "Microsoft Edge WebView2 Runtime".into(),
+        publisher: Some("Microsoft Corporation".into()),
+        version: Some("159.0.1.2".into()),
+        ..Default::default()
+    };
     let mut state = MockState {
         processes: vec![process(100, None, r"C:\Windows\explorer.exe"), process(ME, Some(100), &path), process(501, Some(ME), WEBVIEW), process(502, Some(501), WEBVIEW)],
         apps: vec![app, web],

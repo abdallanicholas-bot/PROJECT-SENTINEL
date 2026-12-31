@@ -181,7 +181,15 @@ pub fn identify(app: &Application) -> Option<ProductMatch> {
     // Parts of Sentinel itself are known exactly, so nothing has to be matched by name.
     let part = |v: &str, p: &str, confidence, reason: &str, url: &str| ProductMatch { vendor: v.into(), product: p.into(), confidence, reason: reason.into(), url: Some(url.into()), also: vec![] };
     match app.key.as_str() {
-        "own:sqlite" => return Some(part("sqlite", "sqlite", Confidence::High, "This library is built into Sentinel, which states its exact version.", "https://github.com/abdallanicholas-bot/PROJECT-SENTINEL/releases")),
+        "own:sqlite" => {
+            return Some(part(
+                "sqlite",
+                "sqlite",
+                Confidence::High,
+                "This library is built into Sentinel, which states its exact version.",
+                "https://github.com/abdallanicholas-bot/PROJECT-SENTINEL/releases",
+            ))
+        }
         "own:webview2" => {
             return Some(part(
                 "microsoft",
@@ -523,6 +531,17 @@ pub struct Coverage {
     pub incomparable: usize,
 }
 
+impl Coverage {
+    /// What an empty list of matches means. Only `covered` says that no known vulnerability applies.
+    pub fn state(&self, version_known: bool) -> &'static str {
+        match self {
+            c if !c.identified => "not_covered",
+            c if !version_known || !c.checked || c.outdated || c.incomparable > 0 => "unknown",
+            _ => "covered",
+        }
+    }
+}
+
 /// Evaluates cached records only, so it works offline.
 pub fn evaluate(db: &Db, app: &Application, include_guesses: bool) -> Result<(Vec<VulnMatch>, Coverage)> {
     let Some(pm) = identify(app).or_else(|| include_guesses.then(|| guess(app)).flatten()) else {
@@ -580,6 +599,10 @@ pub trait NvdSource: Send + Sync {
     fn sentinel_release(&self) -> Result<Value> {
         Err(Error::Network("not available here.".into()))
     }
+    /// CISA's catalog of vulnerabilities that are known to be used in attacks.
+    fn known_exploited(&self) -> Result<Value> {
+        Err(Error::Network("not available here.".into()))
+    }
     /// Pause between requests that respects the public rate limit.
     fn pause(&self) {}
 }
@@ -623,6 +646,9 @@ impl NvdSource for NvdClient {
     }
     fn sentinel_release(&self) -> Result<Value> {
         get_json(&self.agent, super::selfupdate::LATEST_API)
+    }
+    fn known_exploited(&self) -> Result<Value> {
+        get_json(&self.agent, "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json")
     }
     fn pause(&self) {
         // The public limit is five requests in 30 seconds.

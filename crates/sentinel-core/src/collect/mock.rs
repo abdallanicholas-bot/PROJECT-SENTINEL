@@ -16,6 +16,8 @@ pub struct MockState {
     pub file_users: Vec<(u32, usize)>,
     pub config: Vec<(String, String)>,
     pub signature: Option<Signature>,
+    pub hardware: system::Hardware,
+    pub log: Vec<system::LogEvent>,
     /// Version resources by lower-case path.
     pub details: std::collections::HashMap<String, FileDetails>,
     /// Names of sources that should fail, e.g. `sample` or `connections`.
@@ -79,5 +81,11 @@ impl SystemProvider for MockProvider {
     }
     fn reverse_dns(&self, _: &str) -> Option<String> {
         None
+    }
+    fn hardware(&self) -> Result<system::Hardware> {
+        self.read("hardware", |s| s.hardware.clone())
+    }
+    fn log_events(&self, _: u32) -> Result<Vec<system::LogEvent>> {
+        self.read("log", |s| s.log.clone())
     }
 }

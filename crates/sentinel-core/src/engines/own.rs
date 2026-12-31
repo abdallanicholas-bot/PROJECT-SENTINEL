@@ -34,11 +34,18 @@ pub struct Build {
 #[serde(rename_all = "snake_case", tag = "verdict")]
 pub enum Verdict {
     /// Sentinel, with the facts that show it.
-    Own { evidence: Vec<String>, confidence: Confidence },
+    Own {
+        evidence: Vec<String>,
+        confidence: Confidence,
+    },
     /// A file that was Sentinel and has different content now.
-    Changed { reason: String },
+    Changed {
+        reason: String,
+    },
     /// Uses Sentinel's name, but nothing else confirms it.
-    Unverified { reason: String },
+    Unverified {
+        reason: String,
+    },
     Other,
 }
 
@@ -203,11 +210,8 @@ pub fn processes(procs: &[ProcessInfo], verified: &dyn Fn(&ProcessInfo) -> bool)
     let mut out: HashMap<u32, &'static str> = procs.iter().filter(|p| verified(p)).map(|p| (p.pid, "main")).collect();
     // Helpers can start helpers, so this repeats until nothing is added.
     loop {
-        let more: Vec<(u32, &'static str)> = procs
-            .iter()
-            .filter(|p| !out.contains_key(&p.pid) && p.ppid.is_some_and(|x| out.contains_key(&x)))
-            .filter_map(|p| helper_role(p).map(|r| (p.pid, r)))
-            .collect();
+        let more: Vec<(u32, &'static str)> =
+            procs.iter().filter(|p| !out.contains_key(&p.pid) && p.ppid.is_some_and(|x| out.contains_key(&x))).filter_map(|p| helper_role(p).map(|r| (p.pid, r))).collect();
         if more.is_empty() {
             return out;
         }
@@ -374,7 +378,14 @@ mod tests {
     fn helpers_belong_to_sentinel_only_when_sentinel_started_them() {
         let p = |pid, ppid, exe: &str| ProcessInfo { pid, ppid, name: exe.rsplit('\\').next().unwrap().into(), exe: Some(exe.into()), ..Default::default() };
         let web = r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1\msedgewebview2.exe";
-        let v = [p(500, None, r"C:\S\project-sentinel.exe"), p(501, Some(500), web), p(502, Some(501), web), p(600, Some(7), web), p(503, Some(500), r"C:\Users\x\msedgewebview2.exe"), p(504, Some(500), r"C:\Windows\System32\cmd.exe")];
+        let v = [
+            p(500, None, r"C:\S\project-sentinel.exe"),
+            p(501, Some(500), web),
+            p(502, Some(501), web),
+            p(600, Some(7), web),
+            p(503, Some(500), r"C:\Users\x\msedgewebview2.exe"),
+            p(504, Some(500), r"C:\Windows\System32\cmd.exe"),
+        ];
         let own = processes(&v, &|p| p.pid == 500);
         let mut pids: Vec<u32> = own.keys().copied().collect();
         pids.sort();

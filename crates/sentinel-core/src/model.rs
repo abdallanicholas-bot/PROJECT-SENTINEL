@@ -29,6 +29,20 @@ text_enum!(
 text_enum!(Module { Performance = "performance", Behavior = "behavior", Software = "software", Storage = "storage" });
 text_enum!(RecommendationClass { Informational = "informational", Recommended = "recommended", RequiresAttention = "requires_attention" });
 text_enum!(FindingStatus { Open = "open", Resolved = "resolved", Dismissed = "dismissed" });
+text_enum!(
+    /// How much can go wrong. Decides which confirmation the backend demands.
+    Risk { Informational = "informational", Low = "low", Moderate = "moderate", High = "high" }
+);
+text_enum!(ActionStatus {
+    Pending = "pending",
+    Approved = "approved",
+    Running = "running",
+    Completed = "completed",
+    Failed = "failed",
+    Cancelled = "cancelled",
+    Reversed = "reversed",
+    RequiresAttention = "requires_attention",
+});
 text_enum!(EventKind {
     ProcessStarted = "process_started",
     ProcessStopped = "process_stopped",
@@ -53,6 +67,7 @@ text_enum!(EventKind {
     ActionRun = "action_run",
     RuleTriggered = "rule_triggered",
     SnapshotTaken = "snapshot_taken",
+    Reliability = "reliability",
 });
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -128,7 +143,7 @@ pub struct ProcessInfo {
     pub own: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeInfo {
     pub mount: String,
@@ -336,7 +351,7 @@ pub struct Connection {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceInfo {
     pub name: String,

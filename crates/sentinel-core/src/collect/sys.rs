@@ -158,7 +158,7 @@ fn rates(before: Option<&Totals>, now: &Totals, secs: f64, cores: f64) -> (f32, 
 }
 
 /// Seconds since the Unix epoch from a Windows file time.
-fn unix_seconds(filetime: i64) -> u64 {
+pub fn unix_seconds(filetime: i64) -> u64 {
     (filetime / 10_000_000 - 11_644_473_600).max(0) as u64
 }
 

@@ -4,10 +4,11 @@
 mod desktop;
 
 use sentinel_core::{
+    actions::{win, ActionDef, ActionRecord, Consent, Preview},
     collect::windows::WindowsProvider,
-    db::{EventQuery, Notification, ProcessPoint},
+    db::{Change, EventQuery, Notification, ProcessPoint},
     engine::{Engine, SoftwareItem, TaskState},
-    engines::{correlate::Investigation, risk, selfupdate, vuln::NvdClient},
+    engines::{correlate::Investigation, risk, rules::Rule, selfupdate, vuln::NvdClient},
     error::{Error, Result},
     model::*,
     settings::Settings,
@@ -92,6 +93,30 @@ forward! {
     mark_notifications_read() -> () = |e| e.db.mark_notifications_read();
     clear_notifications() -> () = |e| e.db.clear_notifications();
     clear_history() -> () = |e| e.clear_history();
+    action_center() -> Value = |e| e.action_center();
+    action_definitions() -> &'static [ActionDef] = |e| Ok(e.action_definitions());
+    action_history() -> Vec<ActionRecord> = |e| e.action_history();
+    action_prepare(request: Value, finding: Option<String>) -> Preview = |e| e.action_prepare(request, finding);
+    action_prepare_undo(id: String) -> Preview = |e| e.action_prepare_undo(&id);
+    action_cancel(token: String) -> () = |e| e.action_cancel(&token);
+    action_confirm(consent: Consent) -> ActionRecord = |e| e.action_confirm(&consent);
+    action_recheck(id: String) -> ActionRecord = |e| e.action_recheck(&id);
+    review_finding(id: String, review: Option<String>) -> () = |e| e.review_finding(&id, review.as_deref());
+    startup_manager() -> Value = |e| e.startup_manager();
+    firewall_view() -> Value = |e| e.firewall_view();
+    endpoints() -> Vec<Value> = |e| e.endpoints();
+    software_history() -> Vec<Change> = |e| e.software_history();
+    system_health() -> Value = |e| e.system_health();
+    refresh_health() -> Value = |e| e.refresh_health();
+    data_sources() -> Value = |e| e.data_sources();
+    own_components() -> Value = |e| Ok(e.own_components());
+    snapshots() -> Vec<Value> = |e| e.snapshots();
+    take_snapshot(name: String) -> Value = |e| e.take_snapshot(&name);
+    compare_snapshot(id: String, with: Option<String>) -> Value = |e| e.compare_snapshot(&id, with.as_deref());
+    delete_snapshot(id: String) -> () = |e| e.delete_snapshot(&id);
+    rules() -> Vec<Rule> = |e| e.rules();
+    save_rules(rules: Vec<Rule>) -> Vec<Rule> = |e| e.save_rules(rules);
+    diagnostics() -> Value = |e| e.diagnostics();
 }
 
 #[tauri::command(async)]
@@ -102,6 +127,16 @@ fn export_report(state: S<'_>, hours: u32, format: String) -> Result<PathBuf> {
 #[tauri::command(async)]
 fn export_investigation(state: S<'_>, id: String) -> Result<PathBuf> {
     state.engine()?.export_investigation(&id, &state.reports_dir)
+}
+
+#[tauri::command(async)]
+fn export_snapshot(state: S<'_>, id: String) -> Result<PathBuf> {
+    state.engine()?.export_snapshot(&id, &state.reports_dir)
+}
+
+#[tauri::command(async)]
+fn export_diagnostics(state: S<'_>) -> Result<PathBuf> {
+    state.engine()?.export_diagnostics(&state.reports_dir)
 }
 
 #[tauri::command(async)]
@@ -187,6 +222,7 @@ fn setup(app: &mut tauri::App, test_dir: Option<PathBuf>) -> std::result::Result
     });
     let engine = WindowsProvider::new().and_then(|p| Engine::new(&data_dir, Arc::new(p), Box::new(NvdClient::default()), KnownDirs::from_env(), emit)).map_err(|e| e.to_string());
     if let Ok(e) = &engine {
+        e.use_host(Arc::new(win::WindowsHost));
         e.start();
     }
     app.manage(Shell { engine, data_dir, reports_dir });
@@ -215,6 +251,11 @@ fn setup(app: &mut tauri::App, test_dir: Option<PathBuf>) -> std::result::Result
 }
 
 fn main() {
+    // The short-lived copy that Windows starts with administrator rights for one operation. It opens no window and no database.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some(win::ELEVATED_ARG) {
+        std::process::exit(win::elevated_main(args.next().as_deref()));
+    }
     // Tests run against their own data folder, next to a normal installation.
     let test_dir = std::env::var_os("SENTINEL_DATA_DIR").map(PathBuf::from);
     let mut b = tauri::Builder::default();
@@ -279,6 +320,32 @@ fn main() {
             export_report,
             export_investigation,
             app_info,
+            action_center,
+            action_definitions,
+            action_history,
+            action_prepare,
+            action_prepare_undo,
+            action_cancel,
+            action_confirm,
+            action_recheck,
+            review_finding,
+            startup_manager,
+            firewall_view,
+            endpoints,
+            software_history,
+            system_health,
+            refresh_health,
+            data_sources,
+            own_components,
+            snapshots,
+            take_snapshot,
+            compare_snapshot,
+            delete_snapshot,
+            rules,
+            save_rules,
+            diagnostics,
+            export_snapshot,
+            export_diagnostics,
             reveal,
             file_properties,
             open_settings_page,

@@ -1,4 +1,5 @@
 //! Project Sentinel core: collectors, engines and storage, independent of any user interface.
+pub mod actions;
 pub mod collect;
 pub mod db;
 pub mod engine;

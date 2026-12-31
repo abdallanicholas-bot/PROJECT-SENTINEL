@@ -6,7 +6,8 @@ use rusqlite::{params, params_from_iter, types::Value, Connection as Sql, Option
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::Path;
 
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE system_samples(ts INTEGER PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE process_samples(ts INTEGER NOT NULL, pid INTEGER NOT NULL, start_time INTEGER NOT NULL,
@@ -31,7 +32,17 @@ CREATE TABLE quarantine(id TEXT PRIMARY KEY, batch TEXT NOT NULL, ts INTEGER NOT
   stored TEXT NOT NULL, size INTEGER NOT NULL, app TEXT NOT NULL, state TEXT NOT NULL);
 CREATE TABLE notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, module TEXT NOT NULL,
   severity TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, finding_id TEXT, read INTEGER NOT NULL DEFAULT 0);
-"#];
+"#,
+    r#"
+CREATE TABLE actions(id TEXT PRIMARY KEY, ts INTEGER NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL);
+CREATE INDEX idx_actions ON actions(ts);
+CREATE TABLE snapshots(id TEXT PRIMARY KEY, ts INTEGER NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE health_history(day TEXT PRIMARY KEY, ts INTEGER NOT NULL, data TEXT NOT NULL);
+CREATE TABLE endpoints(app_key TEXT NOT NULL, addr TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY(app_key, addr));
+CREATE TABLE changes(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, area TEXT NOT NULL, item TEXT NOT NULL, detail TEXT NOT NULL);
+CREATE INDEX idx_changes ON changes(area, ts);
+"#,
+];
 
 pub struct Db {
     sql: Mutex<Sql>,
@@ -99,6 +110,13 @@ pub struct SizePoint {
     pub used: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    pub ts: Millis,
+    pub item: String,
+    pub detail: String,
+}
+
 fn event_row(r: &Row) -> rusqlite::Result<Event> {
     Ok(Event {
         id: r.get(0)?,
@@ -142,6 +160,97 @@ impl Db {
 
     pub fn integrity_ok(&self) -> Result<bool> {
         Ok(self.sql.lock().query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))? == "ok")
+    }
+
+    // --- actions -----------------------------------------------------------
+    pub fn put_action(&self, a: &crate::actions::ActionRecord) -> Result<()> {
+        self.sql.lock().execute(
+            "INSERT INTO actions(id,ts,status,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, data=excluded.data",
+            params![a.id, a.created, a.status.as_str(), serde_json::to_string(a)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn action(&self, id: &str) -> Result<Option<crate::actions::ActionRecord>> {
+        let s: Option<String> = self.sql.lock().query_row("SELECT data FROM actions WHERE id=?", [id], |r| r.get(0)).optional()?;
+        Ok(s.map(|s| serde_json::from_str(&s)).transpose()?)
+    }
+
+    pub fn actions(&self, limit: u32) -> Result<Vec<crate::actions::ActionRecord>> {
+        self.json_rows("SELECT data FROM actions ORDER BY ts DESC, rowid DESC LIMIT ?", params![limit])
+    }
+
+    // --- snapshots ---------------------------------------------------------
+    pub fn put_snapshot<T: Serialize>(&self, id: &str, ts: Millis, name: &str, data: &T) -> Result<()> {
+        self.sql.lock().execute("INSERT OR REPLACE INTO snapshots(id,ts,name,data) VALUES(?,?,?,?)", params![id, ts, name, serde_json::to_string(data)?])?;
+        Ok(())
+    }
+
+    pub fn snapshot<T: DeserializeOwned>(&self, id: &str) -> Result<Option<T>> {
+        let s: Option<String> = self.sql.lock().query_row("SELECT data FROM snapshots WHERE id=?", [id], |r| r.get(0)).optional()?;
+        Ok(s.map(|s| serde_json::from_str(&s)).transpose()?)
+    }
+
+    pub fn snapshots<T: DeserializeOwned>(&self) -> Result<Vec<T>> {
+        self.json_rows("SELECT data FROM snapshots ORDER BY ts DESC", params![])
+    }
+
+    pub fn delete_snapshot(&self, id: &str) -> Result<bool> {
+        Ok(self.sql.lock().execute("DELETE FROM snapshots WHERE id=?", [id])? > 0)
+    }
+
+    // --- daily health, contacted addresses, recorded changes ------------------
+    pub fn put_health<T: Serialize>(&self, day: &str, data: &T) -> Result<()> {
+        self.sql.lock().execute("INSERT OR REPLACE INTO health_history(day,ts,data) VALUES(?,?,?)", params![day, now_ms(), serde_json::to_string(data)?])?;
+        Ok(())
+    }
+
+    pub fn health_history<T: DeserializeOwned>(&self, days: u32) -> Result<Vec<T>> {
+        self.json_rows("SELECT data FROM health_history ORDER BY day DESC LIMIT ?", params![days])
+    }
+
+    /// Remembers that an application contacted an address. Returns when it did so for the first time.
+    pub fn touch_endpoint(&self, app: &str, addr: &str, ts: Millis) -> Result<Millis> {
+        let sql = self.sql.lock();
+        sql.execute(
+            "INSERT INTO endpoints(app_key,addr,first_seen,last_seen) VALUES(?,?,?,?) ON CONFLICT(app_key,addr) DO UPDATE SET last_seen=max(last_seen,excluded.last_seen)",
+            params![app, addr, ts, ts],
+        )?;
+        Ok(sql.query_row("SELECT first_seen FROM endpoints WHERE app_key=? AND addr=?", params![app, addr], |r| r.get(0))?)
+    }
+
+    pub fn endpoints(&self) -> Result<std::collections::HashMap<(String, String), Millis>> {
+        let sql = self.sql.lock();
+        let mut q = sql.prepare("SELECT app_key,addr,first_seen FROM endpoints")?;
+        let r = q.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(r)
+    }
+
+    /// Something Sentinel noticed or did, kept for longer than events. `area` is `startup` or `software`.
+    pub fn add_change(&self, area: &str, item: &str, detail: &str) -> Result<()> {
+        self.sql.lock().execute("INSERT INTO changes(ts,area,item,detail) VALUES(?,?,?,?)", params![now_ms(), area, item, detail])?;
+        Ok(())
+    }
+
+    pub fn changes(&self, area: &str, limit: u32) -> Result<Vec<Change>> {
+        let sql = self.sql.lock();
+        let mut q = sql.prepare("SELECT ts,item,detail FROM changes WHERE area=? ORDER BY id DESC LIMIT ?")?;
+        let r = q.query_map(params![area, limit], |r| Ok(Change { ts: r.get(0)?, item: r.get(1)?, detail: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?;
+        Ok(r)
+    }
+
+    /// Rows and bytes per table, for the diagnostics page.
+    pub fn sizes(&self) -> Result<(u64, Vec<(String, u64)>)> {
+        let sql = self.sql.lock();
+        let bytes: i64 = sql.query_row("SELECT page_count*page_size FROM pragma_page_count(), pragma_page_size()", [], |r| r.get(0))?;
+        let mut q = sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?;
+        let names: Vec<String> = q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut out = vec![];
+        for n in names {
+            let c: i64 = sql.query_row(&format!("SELECT count(*) FROM {n}"), [], |r| r.get(0))?;
+            out.push((n, c as u64));
+        }
+        Ok((bytes as u64, out))
     }
 
     // --- key/value -------------------------------------------------------
@@ -462,19 +571,27 @@ impl Db {
         let long = now_ms() - 730 * 86_400_000;
         n += tx.execute("DELETE FROM volume_history WHERE ts<?", [long])?;
         n += tx.execute("DELETE FROM dir_history WHERE ts<?", [long])?;
+        // The record of what was changed on this computer is small and matters long after the event.
+        for t in ["actions", "health_history", "changes"] {
+            n += tx.execute(&format!("DELETE FROM {t} WHERE ts<?"), [long])?;
+        }
+        n += tx.execute("DELETE FROM endpoints WHERE last_seen<?", [now_ms() - 180 * 86_400_000])?;
+        n += tx.execute("DELETE FROM endpoints WHERE rowid NOT IN (SELECT rowid FROM endpoints ORDER BY last_seen DESC LIMIT 20000)", [])?;
         tx.commit()?;
         Ok(n)
     }
 
     /// Erases monitoring history. Settings and the quarantine manifest are kept,
-    /// because losing the manifest would make quarantined files unrestorable.
+    /// because losing the manifest would make quarantined files unrestorable. The record of actions, snapshots and
+    /// the known builds of Sentinel are kept as well: they show what was changed and make changes reversible.
     pub fn clear_history(&self) -> Result<()> {
         let sql = self.sql.lock();
         sql.execute_batch(
             "BEGIN; DELETE FROM system_samples; DELETE FROM process_samples; DELETE FROM events; DELETE FROM findings;
              DELETE FROM connections; DELETE FROM notifications; DELETE FROM volume_history; DELETE FROM dir_history;
              DELETE FROM cleanup_history; DELETE FROM cve_cache; DELETE FROM apps; DELETE FROM quarantine WHERE state IN ('restored','purged');
-             DELETE FROM kv WHERE key<>'settings'; COMMIT;",
+             DELETE FROM endpoints; DELETE FROM health_history; DELETE FROM changes;
+             DELETE FROM kv WHERE key NOT IN ('settings','own_builds','rules'); COMMIT;",
         )?;
         sql.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
         Ok(())

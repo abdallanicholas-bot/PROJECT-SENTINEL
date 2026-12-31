@@ -20,6 +20,11 @@ pub enum Error {
     ConfirmationRequired(String),
     #[error("invalid input: {0}")]
     Invalid(String),
+    /// The user said no when Windows asked for administrator rights.
+    #[error("you did not give administrator permission, so nothing was changed")]
+    Declined,
+    #[error("Windows did not allow this: {0}")]
+    Denied(String),
     #[error("not found: {0}")]
     NotFound(String),
 }
@@ -35,6 +40,8 @@ impl Error {
             Error::Unsafe(_) => "unsafe",
             Error::ConfirmationRequired(_) => "confirmation_required",
             Error::Invalid(_) => "invalid",
+            Error::Denied(_) => "denied",
+            Error::Declined => "declined",
             Error::NotFound(_) => "not_found",
         }
     }
