@@ -34,12 +34,20 @@ for (const theme of ['dark', 'light'] as const)
   for (const [w, h] of [[1320, 860], [760, 560]])
     test(`no section overflows at ${w}x${h} in the ${theme} theme`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h })
-      await start(page, '', (a) => void (a.settings = { ...a.settings, theme }))
+      await start(page, '', (a) => {
+        a.settings = { ...a.settings, theme }
+        // Lengths taken from real computers.
+        const long = { name: 'Vendor SupportAssist OS Recovery Plugin for Vendor Update', publisher: 'Vendor Technologies International Incorporated', version: '10.0.16 @Commit: 70751fcf866e05a69b085a8d9e233b5da81aef80' }
+        a.software.push({ ...a.software[0], ...long, key: 'long' })
+        a.applications.push({ ...a.applications[0], ...long, key: 'long' })
+      })
       for (const s of ['overview', 'performance', 'processes', 'security', 'network', 'software', 'storage', 'investigations', 'reports', 'settings']) {
         await page.goto(`/#/${s}`)
         await page.waitForTimeout(250)
         const over = await page.evaluate(() => [document.documentElement, document.querySelector('main')!].map((e) => e.scrollWidth - e.clientWidth))
         expect(over, s).toEqual([0, 0])
+        const cut = await page.locator('main table').evaluateAll((t) => t.map((e) => e.parentElement!.scrollWidth - e.parentElement!.clientWidth).filter((x) => x > 0))
+        expect(cut, `cut off tables in ${s}`).toEqual([])
         await page.screenshot({ path: `test-results/shots/${theme}-${w}-${s}.png` })
       }
     })

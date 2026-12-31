@@ -5,7 +5,7 @@ use crate::{
     model::*,
 };
 use parking_lot::Mutex;
-use std::time::Instant;
+use std::{collections::HashMap, time::Instant};
 use sysinfo::{Networks, ProcessesToUpdate, System};
 use windows_sys::Win32::System::{Performance::*, ProcessStatus::*};
 
@@ -99,8 +99,72 @@ struct SysState {
     nets: Networks,
     last_net: Instant,
 }
+/// What Windows counts for a process since it started. Times are in units of 100 ns.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Totals {
+    created: i64,
+    cpu: i64,
+    mem: u64,
+    read: i64,
+    written: i64,
+}
+
+/// The totals of every process in one query. Unlike opening each process, this also covers
+/// protected ones without administrator rights.
+fn process_totals() -> Result<HashMap<u32, Totals>> {
+    use windows_sys::{
+        Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation},
+        Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION,
+    };
+    const TOO_SMALL: i32 = 0xC000_0004_u32 as i32;
+    let mut buf = vec![0u64; 128 * 1024];
+    loop {
+        let mut needed = 0u32;
+        // SAFETY: the buffer is writable and its size is passed in bytes.
+        let status = unsafe { NtQuerySystemInformation(SystemProcessInformation, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut needed) };
+        if status == 0 {
+            break;
+        }
+        if status != TOO_SMALL || buf.len() > 32 * 1024 * 1024 {
+            return Err(Error::Unavailable("The process list", format!("Windows returned status {status:#x}")));
+        }
+        // Processes may start before the next attempt, so ask for more than was needed.
+        buf = vec![0u64; (needed as usize / 8 + 16 * 1024).max(buf.len() * 2)];
+    }
+    let bytes = buf.len() * 8;
+    let mut out = HashMap::new();
+    let mut at = 0usize;
+    while at + std::mem::size_of::<SYSTEM_PROCESS_INFORMATION>() <= bytes {
+        // SAFETY: the entry lies inside the buffer. read_unaligned makes no assumption about its alignment.
+        let p = unsafe { buf.as_ptr().cast::<u8>().add(at).cast::<SYSTEM_PROCESS_INFORMATION>().read_unaligned() };
+        // Reserved1 holds five fields, then creation, user and kernel time. Reserved7 holds the I/O counters.
+        let time = |i: usize| i64::from_le_bytes(std::array::from_fn(|n| p.Reserved1[i + n]));
+        out.insert(p.UniqueProcessId as usize as u32, Totals { created: time(24), cpu: time(32) + time(40), mem: p.WorkingSetSize as u64, read: p.Reserved7[3], written: p.Reserved7[4] });
+        if p.NextEntryOffset == 0 {
+            break;
+        }
+        at += p.NextEntryOffset as usize;
+    }
+    Ok(out)
+}
+
+/// CPU share and bytes per second between two readings. A process that was not there before counts from zero,
+/// because it started in between.
+fn rates(before: Option<&Totals>, now: &Totals, secs: f64, cores: f64) -> (f32, f64, f64) {
+    let zero = Totals::default();
+    let b = before.filter(|b| b.created == now.created).unwrap_or(&zero);
+    let per_second = |a: i64, b: i64| (b - a).max(0) as f64 / secs;
+    ((per_second(b.cpu, now.cpu) / 1e7 / cores * 100.0).clamp(0.0, 100.0) as f32, per_second(b.read, now.read), per_second(b.written, now.written))
+}
+
+/// Seconds since the Unix epoch from a Windows file time.
+fn unix_seconds(filetime: i64) -> u64 {
+    (filetime / 10_000_000 - 11_644_473_600).max(0) as u64
+}
+
 struct ProcState {
     sys: System,
+    totals: HashMap<u32, Totals>,
     last: Instant,
 }
 
@@ -120,7 +184,7 @@ impl Sampler {
         sys.refresh_cpu_usage();
         Ok(Self {
             state: Mutex::new(SysState { sys, nets: Networks::new_with_refreshed_list().map_err(sysinfo_err)?, last_net: Instant::now() }),
-            procs: Mutex::new(ProcState { sys: System::new().map_err(sysinfo_err)?, last: Instant::now() }),
+            procs: Mutex::new(ProcState { sys: System::new().map_err(sysinfo_err)?, totals: process_totals()?, last: Instant::now() }),
             pdh: Mutex::new(Pdh::open()),
         })
     }
@@ -173,29 +237,35 @@ impl Sampler {
     pub fn processes(&self) -> Result<Vec<ProcessInfo>> {
         let mut st = self.procs.lock();
         st.sys.refresh_processes(ProcessesToUpdate::All, true);
+        let totals = process_totals()?;
         let secs = st.last.elapsed().as_secs_f64().max(0.001);
         st.last = Instant::now();
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f32;
+        let before = std::mem::replace(&mut st.totals, totals);
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+        let started = |pid: u32| st.totals.get(&pid).map_or(0, |t| t.created);
         let all = st.sys.processes();
         let mut out: Vec<ProcessInfo> = all
             .values()
             .filter(|p| p.pid().as_u32() != 0)
-            .map(|p| {
-                let parent = p.parent().and_then(|pp| all.get(&pp)).filter(|pp| pp.start_time() <= p.start_time());
-                let d = p.disk_usage();
-                ProcessInfo {
-                    pid: p.pid().as_u32(),
+            // A process that ended between the two queries has no totals and is left out.
+            .filter_map(|p| {
+                let pid = p.pid().as_u32();
+                let t = st.totals.get(&pid)?;
+                let parent = p.parent().and_then(|pp| all.get(&pp)).filter(|pp| started(pp.pid().as_u32()) <= t.created);
+                let (cpu, disk_read_bps, disk_write_bps) = rates(before.get(&pid), t, secs, cores);
+                Some(ProcessInfo {
+                    pid,
                     ppid: parent.map(|p| p.pid().as_u32()).filter(|v| *v != 0),
                     name: p.name().to_string_lossy().into_owned(),
                     exe: p.exe().filter(|e| e.is_absolute()).map(|e| e.to_string_lossy().into_owned()),
-                    cpu: (p.cpu_usage() / cores).clamp(0.0, 100.0),
-                    mem: p.memory(),
-                    disk_read_bps: d.read_bytes as f64 / secs,
-                    disk_write_bps: d.written_bytes as f64 / secs,
-                    start_time: p.start_time(),
+                    cpu,
+                    mem: t.mem,
+                    disk_read_bps,
+                    disk_write_bps,
+                    start_time: unix_seconds(t.created),
                     status: p.status().to_string(),
                     ..Default::default()
-                }
+                })
             })
             .collect();
         out.sort_by_key(|p| p.pid);
@@ -228,6 +298,26 @@ mod tests {
         let v = [("0 C:".to_string(), 20.0), ("1 D:".to_string(), 90.0), ("_Total".to_string(), 0.0)];
         assert_eq!(busiest_disk(&v), Some(80.0));
         assert_eq!(busiest_disk(&[("0 C:".to_string(), 104.0)]), Some(0.0));
+    }
+
+    #[test]
+    fn rates_never_show_lifetime_totals() {
+        let t = |created, cpu, read| Totals { created, cpu, mem: 1, read, written: 0 };
+        // Half a second of CPU time in two seconds on four cores.
+        assert_eq!(rates(Some(&t(9, 1_000_000_000, 5_000_000)), &t(9, 1_005_000_000, 5_002_000), 2.0, 4.0), (6.25, 1000.0, 0.0));
+        // The PID was reused: the old process's totals do not count.
+        assert_eq!(rates(Some(&t(9, 1_000_000_000, 5_000_000)), &t(10, 0, 4000), 2.0, 4.0), (0.0, 2000.0, 0.0));
+        assert_eq!(unix_seconds(116_444_736_000_000_000 + 50_000_000), 5);
+    }
+
+    #[test]
+    fn protected_processes_have_real_values() {
+        let s = Sampler::new().unwrap();
+        let p = s.processes().unwrap();
+        let system = p.iter().find(|p| p.name == "csrss.exe").unwrap();
+        assert!(system.mem > 0 && system.start_time > 0, "{system:?}");
+        let me = p.iter().find(|p| p.pid == std::process::id()).unwrap();
+        assert!(now_ms() as u64 / 1000 - me.start_time < 600);
     }
 
     #[test]

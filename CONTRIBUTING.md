@@ -11,8 +11,22 @@ You need Windows 10 or 11, Node.js 22 or newer, Rust, and one of these toolchain
 npm ci
 ```
 
+Start it for development:
+
 ```powershell
-npm run build
+npm run tauri dev
+```
+
+Build the program and the installer, which appears in `target\release\bundle\nsis`:
+
+```powershell
+npm run tauri build
+```
+
+Then build the portable version in `dist-portable`:
+
+```powershell
+npm run portable
 ```
 
 ## Before a commit

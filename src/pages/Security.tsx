@@ -26,7 +26,7 @@ const STARTUP_COLUMNS: Column<StartupEntry>[] = [
   { key: 'app', label: 'Application', value: (s) => s.appName, render: (s) => s.appName ?? <span className="text-muted">Not identified</span> },
   { key: 'location', label: 'Registered in', value: (s) => s.location },
   { key: 'enabled', label: 'State', value: (s) => (s.enabled === false ? 'Disabled' : 'Enabled') },
-  { key: 'command', label: 'Command', value: (s) => s.command, render: (s) => <span className="font-mono text-xs" title={s.command}>{s.command}</span>, wide: true },
+  { key: 'command', label: 'Command', long: true, value: (s) => s.command, render: (s) => <span className="font-mono text-xs" title={s.command}>{s.command}</span>, wide: true },
 ]
 
 function Profile({ d }: { d: AppProfile }) {

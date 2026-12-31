@@ -1,16 +1,15 @@
 # To do
 
-## Before the first release
+## Before a public release
 
-1. Write the desktop shell in `src-tauri/src/main.rs`: commands, events, notifications, notification area icon, single instance, start-up errors.
-2. Build the installer and the portable version. With the GNU toolchain, `WebView2Loader.dll` must be next to the program in both.
-3. Test the packaged application: it starts, every section opens, monitoring delivers data, settings survive a restart.
-4. Measure Sentinel's own CPU and memory use over a longer time.
-5. Try "Open install location" and "Properties" by hand.
-6. Sign the program. Without a signature, Windows SmartScreen warns about it.
+1. Run the installer and uninstaller on a clean computer.
+2. Try the Windows integration listed in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) by hand.
+3. Run Sentinel for several days and check forecasts, retention, and its own memory use.
+4. Sign the program.
 
 ## Later
 
-- List scheduled tasks among the startup entries.
 - Extend the product list for vulnerability matching.
+- List scheduled tasks among the startup entries.
 - Continuous integration on a Windows runner.
+- The GNU linker warns about two application manifests. The program works, but a build with MSVC would avoid it.

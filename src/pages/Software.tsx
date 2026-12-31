@@ -22,10 +22,10 @@ export function coverageText(s: Pick<SoftwareItem, 'coverage' | 'versionKnown'>)
   return `Checked ${ago(c.lastChecked).toLowerCase()}`
 }
 
-const COLUMNS: Column<SoftwareItem>[] = [
+const columns = (updatesChecked: boolean): Column<SoftwareItem>[] => [
   { key: 'name', label: 'Software', value: (s) => s.name },
-  { key: 'version', label: 'Version', value: (s) => s.version, render: (s) => (s.versionKnown ? s.version : <span className="text-muted">Unknown</span>) },
-  { key: 'update', label: 'Update', value: (s) => s.update?.available, render: (s) => (s.update ? <Tag tone="accent">{s.update.available}</Tag> : <span className="text-muted">None listed</span>) },
+  { key: 'version', label: 'Version', value: (s) => s.version, render: (s) => (s.versionKnown ? s.version?.split(' @')[0] : <span className="text-muted">Unknown</span>) },
+  { key: 'update', label: 'Update', value: (s) => s.update?.available, render: (s) => (s.update ? <Tag tone="accent">{s.update.available}</Tag> : <span className="text-muted">{updatesChecked ? 'None listed' : 'Not checked'}</span>) },
   {
     key: 'vulns',
     label: 'Known vulnerabilities',
@@ -93,14 +93,14 @@ function VulnDialog({ v, onClose }: { v: VulnMatch; onClose: () => void }) {
   )
 }
 
-function SoftwareDialog({ s, vulns, onVuln, onClose }: { s: SoftwareItem; vulns: VulnMatch[]; onVuln: (v: VulnMatch) => void; onClose: () => void }) {
+function SoftwareDialog({ s, updatesChecked, vulns, onVuln, onClose }: { s: SoftwareItem; updatesChecked: boolean; vulns: VulnMatch[]; onVuln: (v: VulnMatch) => void; onClose: () => void }) {
   return (
     <Dialog side title={s.name} onClose={onClose}>
       <Section title="Version and support">
         <Facts
           items={[
             ['Installed', s.versionKnown ? s.version : 'Unknown'],
-            ['Update', s.update ? `${s.update.available}${s.update.certain ? '' : ' (the installed version is uncertain, so it may already be present)'}` : 'None listed by Windows Package Manager'],
+            ['Update', s.update ? `${s.update.available}${s.update.certain ? '' : ' (the installed version is uncertain, so it may already be present)'}` : updatesChecked ? 'None listed by Windows Package Manager' : 'Not checked'],
             ['Support', s.supportNote ?? 'Not known. Sentinel only knows the support dates of a small list of products.'],
             ['Publisher', s.publisher],
             ['Source', SOURCE[s.source]],
@@ -150,6 +150,7 @@ export function Software() {
     return (all ?? []).filter((s) => (system || !s.systemComponent || known(s) > 0) && test[filter](s) && (!q || [s.name, s.publisher].some((v) => v?.toLowerCase().includes(q))))
   }, [all, text, filter, system])
   const matches = useMemo(() => (vulns.data?.matches ?? []).filter((v) => !text.trim() || [v.cve.id, v.appName, v.cve.description].some((x) => x.toLowerCase().includes(text.trim().toLowerCase()))), [vulns.data, text])
+  const cols = useMemo(() => columns(!!vulns.data?.lastUpdateCheck), [vulns.data?.lastUpdateCheck])
   const selected = all?.find((s) => s.key === item)
   const matchable = (all ?? []).filter((s) => s.coverage.identified && s.versionKnown).length
   const t = task.data
@@ -231,7 +232,7 @@ export function Software() {
         </div>
         {tab === 'software' ? (
           <State query={software}>
-            <Table label="Installed software" columns={COLUMNS} rows={rows} rowKey={(s) => s.key} sort={{ key: 'vulns', desc: true }} onOpen={(s) => setItem(s.key)} openLabel={(s) => s.name} empty={all?.length ? 'No software matches these filters.' : 'Sentinel is still discovering software.'} />
+            <Table label="Installed software" columns={cols} rows={rows} rowKey={(s) => s.key} sort={{ key: 'vulns', desc: true }} onOpen={(s) => setItem(s.key)} openLabel={(s) => s.name} empty={all?.length ? 'No software matches these filters.' : 'Sentinel is still discovering software.'} />
           </State>
         ) : (
           <State query={vulns}>
@@ -239,7 +240,7 @@ export function Software() {
           </State>
         )}
       </Card>
-      {selected && !vuln && <SoftwareDialog s={selected} vulns={(vulns.data?.matches ?? []).filter((v) => v.appKey === selected.key)} onVuln={setVuln} onClose={() => setItem(undefined)} />}
+      {selected && !vuln && <SoftwareDialog s={selected} updatesChecked={!!vulns.data?.lastUpdateCheck} vulns={(vulns.data?.matches ?? []).filter((v) => v.appKey === selected.key)} onVuln={setVuln} onClose={() => setItem(undefined)} />}
       {vuln && <VulnDialog v={vuln} onClose={() => setVuln(undefined)} />}
     </Page>
   )

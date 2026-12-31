@@ -87,7 +87,7 @@ function Folders({ tree }: { tree: DirNode }) {
 }
 
 const FILES: Column<FileItem>[] = [
-  { key: 'path', label: 'File', value: (f) => f.path, render: (f) => <span title={f.path}>{f.path}</span> },
+  { key: 'path', long: true, label: 'File', value: (f) => f.path, render: (f) => <span title={f.path}>{f.path}</span> },
   { key: 'kind', label: 'Kind', value: (f) => f.kind },
   { key: 'modified', label: 'Changed', value: (f) => f.modified, render: (f) => date(f.modified), wide: true },
   { key: 'size', label: 'Size', value: (f) => f.size, render: (f) => bytes(f.size), align: 'right' },
@@ -161,7 +161,7 @@ function Scan({ volumes, status, result }: { volumes: VolumeDetail[]; status: Qu
                 <Table
                   label="Growing folders"
                   columns={[
-                    { key: 'path', label: 'Folder', value: (g) => g.path },
+                    { key: 'path', long: true, label: 'Folder', value: (g) => g.path },
                     { key: 'grown', label: 'Growth', value: (g) => g.to - g.from, render: (g) => `+${bytes(g.to - g.from)}`, align: 'right' },
                   ]}
                   rows={r.growth}
@@ -179,7 +179,7 @@ function Scan({ volumes, status, result }: { volumes: VolumeDetail[]; status: Qu
               <Table
                 label="Possible leftovers"
                 columns={[
-                  { key: 'path', label: 'Folder', value: (l) => l.path, render: (l) => <span title={l.reason}>{l.path}</span> },
+                  { key: 'path', long: true, label: 'Folder', value: (l) => l.path, render: (l) => <span title={l.reason}>{l.path}</span> },
                   { key: 'changed', label: 'Last change', value: (l) => l.lastChanged, render: (l) => date(l.lastChanged) },
                   { key: 'size', label: 'Size', value: (l) => l.size, render: (l) => bytes(l.size), align: 'right' },
                   { key: 'show', label: 'Location', render: (l) => <Reveal path={l.path} label="Show" /> },
@@ -435,7 +435,7 @@ function QuarantineView({ q, onChanged }: { q: Query<Quarantine>; onChanged: () 
                 />
               ),
             },
-            { key: 'path', label: 'Original location', value: (i) => i.original, render: (i) => <span title={i.original}>{i.original}</span> },
+            { key: 'path', long: true, label: 'Original location', value: (i) => i.original, render: (i) => <span title={i.original}>{i.original}</span> },
             { key: 'app', label: 'Application', value: (i) => i.app, wide: true },
             { key: 'ts', label: 'Moved', value: (i) => i.ts, render: (i) => dateTime(i.ts) },
             { key: 'size', label: 'Size', value: (i) => i.size, render: (i) => bytes(i.size), align: 'right' },

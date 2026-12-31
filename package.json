@@ -15,6 +15,7 @@
     "test:ui": "playwright test --project ui",
     "test:app": "playwright test --project app",
     "test:core": "cargo test --workspace",
+    "portable": "node scripts/portable.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

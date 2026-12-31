@@ -9,6 +9,8 @@ export interface Column<T> {
   /** The value used for sorting. Columns without it cannot be sorted. */
   value?: (row: T) => string | number | null | undefined
   render?: (row: T) => ReactNode
+  /** For paths and commands, which need more room than names. */
+  long?: boolean
   align?: 'right'
   /** Hidden in narrow windows. */
   wide?: boolean
@@ -86,7 +88,7 @@ export function Table<T>({ label, columns, rows, rowKey, sort: initial, onOpen, 
               className={`border-b border-line/60 last:border-0 ${onOpen ? 'cursor-pointer hover:bg-raised focus-visible:-outline-offset-2' : ''}`}
             >
               {columns.map((c) => (
-                <td key={c.key} className={`max-w-[26rem] truncate px-2.5 py-1.5 ${c.align === 'right' ? 'text-right tabular-nums' : ''} ${hide(c)}`}>
+                <td key={c.key} title={typeof c.value?.(r) === 'string' ? String(c.value(r)) : undefined} className={`${c.long ? 'max-w-[26rem]' : 'max-w-56'} truncate px-2.5 py-1.5 ${c.align === 'right' ? 'text-right tabular-nums' : ''} ${hide(c)}`}>
                   {c.render ? c.render(r) : (c.value?.(r) ?? 'Unknown')}
                 </td>
               ))}

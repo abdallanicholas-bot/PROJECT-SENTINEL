@@ -2,7 +2,14 @@
 
 Project Sentinel is an intelligent Windows system monitoring, cybersecurity, diagnostics, and maintenance platform. It combines real-time performance monitoring, application behavior analysis, vulnerability detection, and safe storage cleanup into one unified desktop application.
 
-> **Status:** the monitoring engine and the interface are complete and tested. The desktop shell that joins them is not finished, so there is no installer yet. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+## Install
+
+Build the installer or the portable version as described in [CONTRIBUTING.md](CONTRIBUTING.md), then either
+
+- run `Project Sentinel_1.0.0_x64-setup.exe`, which installs for the current user without administrator rights, or
+- unpack `Project Sentinel 1.0.0 portable.zip` and start `Project Sentinel.exe`. Keep `WebView2Loader.dll` next to it.
+
+The program is not signed, so Windows SmartScreen may warn about it. It needs Windows 10 or 11 and the Microsoft Edge WebView2 runtime, which Windows 11 includes. What is finished and what is not is in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 ## What it does
 

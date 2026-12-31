@@ -6,21 +6,23 @@
 | `cargo clippy --workspace --all-targets` | Rust lint |
 | `npm test` | Interface logic and pages |
 | `npm run test:ui` | The built interface in Microsoft Edge: navigation, search, filters, sorting, settings, themes, dialogs, confirmation, errors, empty states, small windows. Run `npm run build` first |
+| `npm run test:app` | The packaged program with its own temporary data folder. Set `SENTINEL_EXE` to the program first |
 | `npm run typecheck`, `npm run lint` | TypeScript |
 
 ## Results on 31 December 2026
 
 | Suite | Passed | Failed |
 | --- | --- | --- |
-| Core unit tests | 97 | 0 |
+| Core unit tests | 99 | 0 |
 | Core integration tests | 13 | 0 |
-| Interface unit tests | 30 | 0 |
+| Interface unit tests | 31 | 0 |
 | Browser tests | 17 | 0 |
-| Desktop helper tests, compiled in a separate crate because the shell is a stub | 3 | 0 |
+| Desktop helper tests | 3 | 0 |
+| Packaged program tests | 5 | 0 |
 
 The symbolic link test counts as passed but checked nothing here: creating such links needs Developer Mode or administrator rights. The test with real junctions, which covers the same rule, did run.
 
-The packaged application has not been tested, because it cannot be built yet.
+The installer has not been run.
 
 ## Rules
 

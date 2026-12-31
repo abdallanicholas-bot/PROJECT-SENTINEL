@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (not released yet)
 
 ### Added
 
@@ -11,7 +11,4 @@
 - Reports as HTML, PDF and JSON.
 - Interface with ten sections, dark and light themes and a notification center.
 - `live` example that runs the engine and prints its results.
-
-### Missing
-
-- The desktop shell, and with it the installer and portable build.
+- Desktop program with notification area icon and Windows notifications, installer and portable version.

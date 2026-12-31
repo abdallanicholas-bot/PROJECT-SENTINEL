@@ -84,6 +84,13 @@ it('keeps the last data visible when a source fails, and recovers', async () => 
   await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
 })
 
+it('does not claim that updates were checked when they were not', async () => {
+  window.__backend.answers.vulnerabilities.lastUpdateCheck = null
+  await open('/software')
+  expect(await screen.findByRole('row', { name: /Text Editor/ })).toHaveTextContent('Not checked')
+  expect(screen.queryByText('None listed')).toBeNull()
+})
+
 it('needs consent before anything goes online', async () => {
   const u = userEvent.setup()
   await open('/software')

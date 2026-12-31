@@ -2,7 +2,7 @@
 
 ```
 src/                    Interface: React, TypeScript, Tailwind
-src-tauri/              Desktop shell: windows, commands, notifications (not finished)
+src-tauri/              Desktop shell: window, notification area icon, commands, notifications
 crates/sentinel-core/   All monitoring, analysis and cleanup. Knows nothing about the interface
 ```
 
@@ -34,6 +34,7 @@ Outside the desktop application there is no backend. The interface then says so 
 
 ## Decisions
 
+- **Prototypes are not frozen.** Tauri's `freezePrototype` option stops a dependency of the chart library from loading, which leaves the window empty. The content security policy allows only the program's own scripts.
 - **Polling, not kernel tracing.** Event Tracing for Windows needs administrator rights. The cost is that very short activity can be missed.
 - **Quarantine by moving.** A file is renamed or copied and verified, and the database entry is written first, so an interrupted move can be recovered.
 - **Curated product identities.** A vulnerability is linked to a program by product identity, publisher and version range, not by a similar name.
