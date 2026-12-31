@@ -58,6 +58,10 @@ jobs:
           $folder = "$env:RUNNER_TEMP\Installed Sentinel"
           $run = Start-Process .\Project-Sentinel-Setup.exe -ArgumentList "/S /D=$folder" -Wait -PassThru
           if ($run.ExitCode) { throw "The installer ended with $($run.ExitCode)." }
+          # The test computer runs everything as administrator, where WebView2 takes the test port only from a policy.
+          $policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy -Name 'project-sentinel.exe' -Value '--remote-debugging-port=9322'
           $env:SENTINEL_EXE = "$folder\project-sentinel.exe"
           npm.cmd run test:app -- "--reporter=list,github"
           exit $LASTEXITCODE

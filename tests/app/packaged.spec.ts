@@ -2,7 +2,7 @@
 // SENTINEL_EXE names the program. Nothing here cleans, sends or changes anything outside that folder.
 import { chromium, expect, test, type Browser, type Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -18,7 +18,11 @@ async function launch() {
   program = spawn(exe, [], { env: { ...process.env, SENTINEL_DATA_DIR: dir, WEBVIEW2_USER_DATA_FOLDER: join(dir, 'webview'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` } })
   // Attaching before the page has loaded would interrupt its navigation.
   const loaded = () => fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()).then((l: { url: string; title: string }[]) => l.some((x) => x.url.includes('tauri.localhost') && x.title === 'Project Sentinel'), () => false)
-  await expect.poll(loaded, { timeout: 40_000 }).toBe(true)
+  await expect.poll(loaded, { timeout: 40_000 }).toBe(true).catch(async () => {
+    const pages = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.text(), (e: Error) => `no answer, ${e.message}`)
+    const log = join(dir, 'sentinel.log')
+    throw new Error(`The window did not load. Exit code: ${program.exitCode}. Files: ${readdirSync(dir).join(', ')}. Browser: ${pages}. Log: ${existsSync(log) ? readFileSync(log, 'utf8') : 'none'}`)
+  })
   await expect(async () => {
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`)
   }).toPass({ timeout: 40_000 })
