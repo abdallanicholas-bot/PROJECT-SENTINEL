@@ -119,7 +119,9 @@ mod tests {
     #[test]
     fn only_https_pages_open() {
         assert_eq!(web_url("https://nvd.nist.gov/vuln/detail/CVE-2024-1").unwrap(), "https://nvd.nist.gov/vuln/detail/CVE-2024-1");
-        for bad in ["http://example.test", "file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "calc.exe", r"C:\Windows\notepad.exe", "ms-settings:privacy", "https://user:pw@example.test", ""] {
+        for bad in
+            ["http://example.test", "file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "calc.exe", r"C:\Windows\notepad.exe", "ms-settings:privacy", "https://user:pw@example.test", ""]
+        {
             assert!(web_url(bad).is_err(), "{bad}");
         }
     }
