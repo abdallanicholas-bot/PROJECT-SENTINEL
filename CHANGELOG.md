@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1
+## 1.0.1 (31 December 2026)
 
 ### Fixed
 
