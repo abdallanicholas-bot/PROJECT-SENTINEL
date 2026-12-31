@@ -16,7 +16,7 @@
 
 | Suite | Passed | Failed |
 | --- | --- | --- |
-| Core unit tests | 148 | 0 |
+| Core unit tests | 149 | 0 |
 | Core integration tests: engine 15, actions 21, own components 11 | 47 | 0 |
 | Interface unit tests | 51 | 0 |
 | Browser tests | 22 | 0 |

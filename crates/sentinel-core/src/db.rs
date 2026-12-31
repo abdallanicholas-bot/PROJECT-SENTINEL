@@ -667,6 +667,27 @@ mod tests {
     }
 
     #[test]
+    fn a_database_of_version_1_1_keeps_its_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("sentinel.db");
+        let settings = serde_json::to_string(&Settings { theme: "light".into(), retention_days: 77, ..Default::default() }).unwrap();
+        let event = Event::new(EventKind::ProcessStarted, Severity::Info, "old event", "");
+        {
+            let old = Sql::open(&p).unwrap();
+            old.execute_batch(MIGRATIONS[0]).unwrap();
+            old.execute_batch("PRAGMA user_version=1").unwrap();
+            old.execute("INSERT INTO kv VALUES('settings',?)", [&settings]).unwrap();
+            old.execute("INSERT INTO events(ts,kind,severity,title,detail) VALUES(?,'process_started','info',?,'')", params![event.ts, event.title]).unwrap();
+            old.execute("INSERT INTO quarantine VALUES('q','b',1,'C:\\a','C:\\q',5,'App','held')", []).unwrap();
+        }
+        let db = Db::open(&p).unwrap();
+        assert_eq!((db.settings().theme.as_str(), db.settings().retention_days), ("light", 77));
+        assert_eq!(db.events(&EventQuery::default()).unwrap()[0].title, "old event");
+        let tables = db.sizes().unwrap().1;
+        assert!(tables.contains(&("quarantine".to_string(), 1)) && tables.contains(&("actions".to_string(), 0)));
+    }
+
+    #[test]
     fn migrations_run_once_and_data_survives_reopen() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("x/sentinel.db");
