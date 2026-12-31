@@ -2813,14 +2813,13 @@ dependencies = [
 name = "project-sentinel"
 version = "1.0.0"
 dependencies = [
- "parking_lot 0.13.0",
  "sentinel-core",
- "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
