@@ -70,8 +70,17 @@ fn parse(v: &str) -> Option<Vec<Part>> {
     Some(out)
 }
 
-/// `None` when either side is not a recognisable version.
+/// A full date such as `2021-04-10` or `20210410`.
+fn is_date(v: &str) -> bool {
+    ["%Y-%m-%d", "%Y%m%d"].iter().any(|f| chrono::NaiveDate::parse_from_str(v.trim(), f).is_ok_and(|d| (1990..2100).contains(&chrono::Datelike::year(&d)) && matches!(v.trim().len(), 8 | 10)))
+}
+
+/// `None` when either side is not a recognisable version, or when only one of them is a date:
+/// a date says nothing about the order of numbered versions.
 pub fn compare(a: &str, b: &str) -> Option<Ordering> {
+    if is_date(a) != is_date(b) {
+        return None;
+    }
     let (a, b) = (parse(a)?, parse(b)?);
     for i in 0..a.len().max(b.len()) {
         let o = match (a.get(i), b.get(i)) {
@@ -123,6 +132,18 @@ mod tests {
             assert_eq!(compare(a, b), Some(want), "{a} vs {b}");
             assert_eq!(compare(b, a), Some(want.reverse()), "{b} vs {a}");
         }
+    }
+
+    #[test]
+    fn dates_are_not_compared_with_version_numbers() {
+        for (v, date) in [("2.10.91.91", "2021-04-10"), ("2.10.91.91", "20210410"), ("30000.1", "2021-04-10")] {
+            assert_eq!(compare(v, date), None, "{v} vs {date}");
+            assert_eq!(compare(date, v), None, "{date} vs {v}");
+        }
+        assert_eq!(compare("2019-09-12", "2021-04-10"), Some(Less));
+        // Versions that start with a year are ordinary versions.
+        assert_eq!(compare("5.6.1", "2019.4.10"), Some(Less));
+        assert_eq!(compare("10.0.19041", "10.0.22631"), Some(Less));
     }
 
     #[test]

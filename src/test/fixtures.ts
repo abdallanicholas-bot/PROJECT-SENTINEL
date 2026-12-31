@@ -42,7 +42,7 @@ const match: T.VulnMatch = {
   checked: NOW - HOUR,
 }
 
-const software = (a: T.Application, more: Partial<T.SoftwareItem> = {}): T.SoftwareItem => ({ ...a, update: null, coverage: { checked: false, outdated: false, lastChecked: null, identified: false, confidence: null }, critical: 0, high: 0, medium: 0, low: 0, unverified: 0, knownExploited: 0, support: 'unknown', supportNote: null, vendorUrl: null, versionKnown: true, running: false, ...more })
+const software = (a: T.Application, more: Partial<T.SoftwareItem> = {}): T.SoftwareItem => ({ ...a, update: null, coverage: { checked: false, outdated: false, lastChecked: null, identified: false, confidence: null, incomparable: 0 }, critical: 0, high: 0, medium: 0, low: 0, unverified: 0, knownExploited: 0, support: 'unknown', supportNote: null, vendorUrl: null, versionKnown: true, running: false, ...more })
 
 const rule = (id: string, title: string, more: Partial<T.Candidate> = {}): T.Candidate => ({ id, app: 'Example Browser', category: 'cache', title, root: `C:\\Users\\test\\AppData\\Local\\${id}`, reason: 'Copies that can be created again.', consequence: 'The first start may be slower.', risk: 'info', minAgeDays: 0, files: 12, size: 300 * MB, reversible: true, blockedBy: null, unreadable: 0, ...more })
 
@@ -100,13 +100,13 @@ export const answers = () => ({
     { ...editor, running: true, mem: 980 * MB, online: 1, score: 40 },
     { ...runtime, running: false, mem: 0, online: 0, score: 0 },
   ] as T.AppRow[],
-  app_profile: { app: editor, file: null, processes: [processes[1]], startup: [], events, connections: [connection('editor.exe', {})], findings: [findings[1]], observations: [{ text: 'It connected to the internet.', level: 'ordinary', basis: 'observed' }, { text: 'It was recently added to startup.', level: 'investigate', basis: 'inferred' }], summary: 'Text Editor behaves like a typical desktop application.', update: null, vulnerabilities: [], coverage: { checked: false, outdated: false, lastChecked: null, identified: false, confidence: null }, vendorUrl: null, supportNote: null, visibility: 'Sentinel runs without administrator rights.' } as T.AppProfile,
+  app_profile: { app: editor, file: null, processes: [processes[1]], startup: [], events, connections: [connection('editor.exe', {})], findings: [findings[1]], observations: [{ text: 'It connected to the internet.', level: 'ordinary', basis: 'observed' }, { text: 'It was recently added to startup.', level: 'investigate', basis: 'inferred' }], summary: 'Text Editor behaves like a typical desktop application.', update: null, vulnerabilities: [], coverage: { checked: false, outdated: false, lastChecked: null, identified: false, confidence: null, incomparable: 0 }, vendorUrl: null, supportNote: null, visibility: 'Sentinel runs without administrator rights.' } as T.AppProfile,
   startup_entries: [{ name: 'Helper', command: '"C:\\Program Files\\Example\\editor.exe" --tray', location: 'Current user Run key', exe: null, enabled: true, appKey: editor.key, appName: editor.name }] as T.StartupEntry[],
   events,
   findings,
   set_finding_status: null,
   investigations: [{ id: 'inv:1', title: 'Text Editor: 2 related findings', summary: 'Two things happened close together.', uncertainty: 'Being close in time does not prove a cause.', appKey: editor.key, appName: editor.name, score: 63, severity: 'high', confidence: 'medium', modules: ['behavior', 'software'], findings: findings.slice(0, 2), timeline: events, nextSteps: ['Look at the timeline.'], firstSeen: NOW - HOUR, lastSeen: NOW }] as T.Investigation[],
-  software: [software(zip, { high: 1, knownExploited: 1, vendorUrl: 'https://www.7-zip.org/', update: { name: '7-Zip', id: '7zip.7zip', installed: '23.01', available: '24.09', appKey: zip.key, certain: true }, coverage: { checked: true, outdated: false, lastChecked: NOW - HOUR, identified: true, confidence: 'high' } }), software(editor), software(runtime)],
+  software: [software(zip, { high: 1, knownExploited: 1, vendorUrl: 'https://www.7-zip.org/', update: { name: '7-Zip', id: '7zip.7zip', installed: '23.01', available: '24.09', appKey: zip.key, certain: true }, coverage: { checked: true, outdated: false, lastChecked: NOW - HOUR, identified: true, confidence: 'high', incomparable: 0 } }), software(editor), software(runtime)],
   vulnerabilities: { matches: [match], lastUpdate: NOW - HOUR, lastUpdateCheck: NOW - HOUR } as T.Vulnerabilities,
   refresh_inventory: null,
   check_updates: 1,

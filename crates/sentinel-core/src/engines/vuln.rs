@@ -348,17 +348,26 @@ pub struct Affected {
 
 const OTHER_PLATFORMS: &[&str] = &["android", "iphone_os", "ipados", "macos", "mac_os", "mac_os_x", "linux", "linux_kernel", "wordpress", "chrome", "node.js"];
 
+/// Records for the Android, iOS, macOS or Linux edition do not apply here.
+fn relevant<'a>(cve: &'a Cve, product: &'a ProductMatch) -> impl Iterator<Item = &'a AffectedRange> {
+    cve.ranges.iter().filter(|r| {
+        r.vendor == product.vendor
+            && r.product == product.product
+            && !r.target.as_deref().is_some_and(|t| OTHER_PLATFORMS.contains(&t))
+            && (r.platforms.is_empty() || r.platforms.iter().any(|p| p.starts_with("windows")))
+    })
+}
+
+/// True when a record states its versions in a form that cannot be compared with the installed one, e.g. as dates.
+fn incomparable(cve: &Cve, product: &ProductMatch, installed: Option<&str>) -> bool {
+    let Some(v) = installed.filter(|v| version::is_known(Some(v))) else { return false };
+    relevant(cve, product).any(|r| [&r.exact, &r.start_inc, &r.start_exc, &r.end_inc, &r.end_exc].into_iter().flatten().any(|b| version::compare(v, b).is_none()))
+}
+
 /// Decides whether a CVE applies to an installed version, and how sure that is.
 pub fn affects(cve: &Cve, product: &ProductMatch, installed: Option<&str>) -> Option<Affected> {
     let mut best: Option<Affected> = None;
-    for r in cve.ranges.iter().filter(|r| r.vendor == product.vendor && r.product == product.product) {
-        // Records for the Android, iOS, macOS or Linux edition do not apply here.
-        if r.target.as_deref().is_some_and(|t| OTHER_PLATFORMS.contains(&t)) {
-            continue;
-        }
-        if !r.platforms.is_empty() && !r.platforms.iter().any(|p| p.starts_with("windows")) {
-            continue;
-        }
+    for r in relevant(cve, product) {
         let bounded = r.start_inc.is_some() || r.start_exc.is_some() || r.end_inc.is_some() || r.end_exc.is_some();
         let Some(v) = installed.filter(|v| version::is_known(Some(v))) else {
             let a = Affected {
@@ -435,6 +444,8 @@ pub struct Coverage {
     pub last_checked: Option<Millis>,
     pub identified: bool,
     pub confidence: Option<Confidence>,
+    /// Records that could not be compared with the installed version, so they are neither a match nor ruled out.
+    pub incomparable: usize,
 }
 
 /// Evaluates cached records only, so it works offline.
@@ -452,7 +463,10 @@ pub fn evaluate(db: &Db, app: &Application, include_guesses: bool) -> Result<(Ve
     let mut out: Vec<VulnMatch> = cves
         .into_iter()
         .filter_map(|cve| {
-            let a = affects(&cve, &pm, app.version.as_deref())?;
+            let Some(a) = affects(&cve, &pm, app.version.as_deref()) else {
+                cov.incomparable += usize::from(incomparable(&cve, &pm, app.version.as_deref()));
+                return None;
+            };
             Some(VulnMatch {
                 cve,
                 app_key: app.key.clone(),
@@ -684,6 +698,21 @@ mod tests {
         assert_eq!(hits("24.07"), Vec::<String>::new(), "the end of the range is exclusive");
         assert_eq!(hits("20.00"), ["CVE-2024-1"], "the start of the range is inclusive");
         assert_eq!(hits("19.00"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn records_with_dates_are_neither_a_match_nor_ruled_out() {
+        let record = |id: &str, end: &str| {
+            json!({"cve": {"id": id, "vulnStatus": "Analyzed", "descriptions": [{"lang": "en", "value": "x"}], "metrics": {}, "references": [],
+              "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:valvesoftware:steam_client:*:*:*:*:*:*:*:*", "versionEndIncluding": end}]}]}]}})
+        };
+        let db = Db::memory().unwrap();
+        let a = app("Steam", "Valve Corporation", "2.10.91.91");
+        fetch(&Fake(json!({"totalResults": 3, "vulnerabilities": [record("CVE-2021-30481", "2021-04-10"), record("CVE-2019-15315", "2019-08-16"), record("CVE-2010-1", "1.0")]})), &db, &a, false)
+            .unwrap();
+        let (m, cov) = evaluate(&db, &a, false).unwrap();
+        assert!(m.is_empty() && finding(&a, &m, None).is_none());
+        assert_eq!((cov.checked, cov.incomparable), (true, 2));
     }
 
     #[test]

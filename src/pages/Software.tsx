@@ -19,7 +19,8 @@ export function coverageText(s: Pick<SoftwareItem, 'coverage' | 'versionKnown'>)
   if (!s.versionKnown) return 'Version unknown'
   if (!c.checked) return 'Not checked'
   if (c.outdated) return 'Version changed, check again'
-  return `Checked ${ago(c.lastChecked).toLowerCase()}`
+  const when = `Checked ${ago(c.lastChecked).toLowerCase()}`
+  return c.incomparable ? `${when}, ${plural(c.incomparable, 'record')} could not be compared` : when
 }
 
 const columns = (updatesChecked: boolean): Column<SoftwareItem>[] => [
@@ -31,7 +32,7 @@ const columns = (updatesChecked: boolean): Column<SoftwareItem>[] => [
     label: 'Known vulnerabilities',
     align: 'right',
     value: (s) => s.critical * 1e6 + s.high * 1e4 + s.medium * 100 + s.low,
-    render: (s) => (known(s) ? <span>{[s.critical && `${s.critical} critical`, s.high && `${s.high} high`, s.medium && `${s.medium} medium`, s.low && `${s.low} low`].filter(Boolean).join(', ')}</span> : <span className="text-muted">{s.coverage.checked ? 'None found' : 'Unknown'}</span>),
+    render: (s) => (known(s) ? <span>{[s.critical && `${s.critical} critical`, s.high && `${s.high} high`, s.medium && `${s.medium} medium`, s.low && `${s.low} low`].filter(Boolean).join(', ')}</span> : <span className="text-muted">{!s.coverage.checked ? 'Unknown' : s.coverage.incomparable ? 'Unclear' : 'None found'}</span>),
   },
   { key: 'coverage', label: 'Vulnerability check', value: coverageText, render: (s) => <span className="text-muted">{coverageText(s)}</span>, wide: true },
   { key: 'publisher', label: 'Publisher', value: (s) => s.publisher, wide: true },
@@ -122,7 +123,7 @@ function SoftwareDialog({ s, updatesChecked, vulns, onVuln, onClose }: { s: Soft
         )}
       </Section>
       <Section title="Vulnerabilities">
-        <Table label={`Vulnerabilities in ${s.name}`} columns={VULN_COLUMNS.filter((c) => c.key !== 'app')} rows={vulns} rowKey={(v) => v.cve.id} sort={{ key: 'severity', desc: true }} onOpen={onVuln} openLabel={(v) => v.cve.id} empty={s.coverage.checked ? 'No published record matches this version.' : 'This software has not been checked, so its vulnerabilities are not known.'} />
+        <Table label={`Vulnerabilities in ${s.name}`} columns={VULN_COLUMNS.filter((c) => c.key !== 'app')} rows={vulns} rowKey={(v) => v.cve.id} sort={{ key: 'severity', desc: true }} onOpen={onVuln} openLabel={(v) => v.cve.id} empty={s.coverage.incomparable ? `No match was found, but ${plural(s.coverage.incomparable, 'published record')} could not be compared with this version, for example because the affected versions are given as dates.` : s.coverage.checked ? 'No published record matches this version.' : 'This software has not been checked, so its vulnerabilities are not known.'} />
       </Section>
     </Dialog>
   )

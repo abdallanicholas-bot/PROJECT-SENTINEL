@@ -48,13 +48,14 @@ describe('performance consumers', () => {
 })
 
 describe('honest wording', () => {
-  const cov = (c: object, versionKnown = true) => coverageText({ versionKnown, coverage: { checked: false, outdated: false, lastChecked: null, identified: true, confidence: 'high', ...c } })
+  const cov = (c: object, versionKnown = true) => coverageText({ versionKnown, coverage: { checked: false, outdated: false, lastChecked: null, identified: true, confidence: 'high', incomparable: 0, ...c } })
   it('does not present unchecked software as safe', () => {
     expect(cov({ identified: false })).toBe('Not matched to the database')
     expect(cov({})).toBe('Not checked')
     expect(cov({}, false)).toBe('Version unknown')
     expect(cov({ checked: true, outdated: true })).toBe('Version changed, check again')
     expect(cov({ checked: true, lastChecked: NOW })).toBe('Checked just now')
+    expect(cov({ checked: true, lastChecked: NOW, incomparable: 6 })).toBe('Checked just now, 6 records could not be compared')
   })
   it('does not forecast without history', () => {
     const v = { volume: a.volumes[0].volume, history: [], forecast: null } as VolumeDetail
