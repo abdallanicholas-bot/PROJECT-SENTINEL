@@ -22,7 +22,9 @@
 
 The symbolic link test counts as passed but checked nothing here: creating such links needs Developer Mode or administrator rights. The test with real junctions, which covers the same rule, did run.
 
-The installer has not been run.
+The installer was run silently: it installed, the installed program started, and the uninstaller removed the program, its shortcuts and its entry in Windows.
+
+`.github/workflows/installer.yml` repeats all tests for each push. It also removes the build tools from the test computer first, so that setup has to install them.
 
 ## Rules
 

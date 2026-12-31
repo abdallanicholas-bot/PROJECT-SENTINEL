@@ -2,6 +2,10 @@
 
 ## Setup
 
+The easy way: open `Install Project Sentinel.cmd`. It installs the missing tools, builds the program and starts the installer. The steps below are for working on the code.
+
+The GNU resource compiler fails when the path of the build folder contains a space. Setup avoids this. If you build by hand in such a folder, set `CARGO_TARGET_DIR` to a path without spaces.
+
 You need Windows 10 or 11, Node.js 22 or newer, Rust, and one of these toolchains:
 
 - **MSVC:** Visual Studio Build Tools with the C++ workload.
@@ -28,6 +32,10 @@ Then build the portable version in `dist-portable`:
 ```powershell
 npm run portable
 ```
+
+## Publish a version
+
+Change the version in `package.json`, merge it, and push a tag with the same number, such as `v1.0.0`. GitHub then runs the tests, builds the installer on a clean computer, tests the installed program and publishes the release. The steps are in `.github/workflows/installer.yml`.
 
 ## Before a commit
 

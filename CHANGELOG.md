@@ -2,6 +2,11 @@
 
 ## 1.0.0 (not released yet)
 
+### Setup
+
+- `Install Project Sentinel.cmd` installs missing tools, builds Sentinel and starts its installer without typed commands.
+- GitHub builds and tests the installer, and publishes it for each version tag.
+
 ### Added
 
 - Monitoring engine for performance, processes, connections, startup entries, software and drives.

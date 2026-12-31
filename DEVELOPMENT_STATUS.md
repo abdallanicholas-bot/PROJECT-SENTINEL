@@ -11,13 +11,13 @@ Last updated: 31 December 2026. Version 1.0.0.
 | Performance, behavior, vulnerability, risk and correlation engines | Unit and integration tests |
 | Cleanup, quarantine, restore, scan, forecast | Tests in temporary folders only |
 | Interface with its ten sections and both themes, 760 px to 1320 px wide | Unit tests and browser tests |
+| Installer and uninstaller | Installed silently in a test folder, started, and uninstalled without leftovers |
 | Packaged program | Tests that start the portable version: all sections, live data, reports as HTML, JSON and PDF, refused unsafe requests, settings after a restart |
 
 In a 40-second measurement with the Overview open, the program used about 0.3% CPU and 230 MB of private memory, most of it for the WebView2 window.
 
 ## Built but not tried
 
-- **Installer.** It builds and contains the program and `WebView2Loader.dll`. It has not been run.
 - **Cleanup on real files.** The packaged program has only listed suggestions.
 - **Windows integration.** Notification area icon, Windows notifications, a second start, "Open install location", "Properties" and the links to Windows settings. Their input checks are tested, the actions were not tried by hand.
 - **Long use.** The longest run was about a minute, so forecasts, memory leak detection and retention have only been tested with synthetic data.
