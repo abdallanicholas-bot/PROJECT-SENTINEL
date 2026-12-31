@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.0.0 (not released yet)
+## 1.0.0 (31 December 2026)
+
+### Setup
+
+- `Install Project Sentinel.cmd` installs missing tools, builds Sentinel and starts its installer without typed commands.
+- GitHub builds and tests the installer, and publishes it for each version tag.
 
 ### Added
 
