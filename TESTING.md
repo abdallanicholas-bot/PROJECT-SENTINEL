@@ -18,6 +18,8 @@
 | Browser tests | 17 | 0 |
 | Desktop helper tests, compiled in a separate crate because the shell is a stub | 3 | 0 |
 
+The symbolic link test counts as passed but checked nothing here: creating such links needs Developer Mode or administrator rights. The test with real junctions, which covers the same rule, did run.
+
 The packaged application has not been tested, because it cannot be built yet.
 
 ## Rules
