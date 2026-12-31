@@ -6,13 +6,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-parking_lot = "0.13.0"
 sentinel-core = { version = "1.0.0", path = "../crates/sentinel-core" }
-serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.158"
 tauri = { version = "2.13.1", features = ["tray-icon"] }
 tauri-plugin-notification = "2.8.1"
 tauri-plugin-single-instance = "2.5.5"
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 tauri-build = "2.8.1"
