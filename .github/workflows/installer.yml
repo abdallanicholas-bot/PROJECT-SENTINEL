@@ -59,8 +59,12 @@ jobs:
           $run = Start-Process .\Project-Sentinel-Setup.exe -ArgumentList "/S /D=$folder" -Wait -PassThru
           if ($run.ExitCode) { throw "The installer ended with $($run.ExitCode)." }
           $env:SENTINEL_EXE = "$folder\project-sentinel.exe"
-          npm.cmd run test:app
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm.cmd run test:app -- "--reporter=list,github"
+          exit $LASTEXITCODE
+      - name: Build the portable version
+        shell: powershell
+        run: |
+          $env:Path = "$env:ProgramFiles\nodejs;$env:Path"
           npm.cmd run portable
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item 'dist-portable\*.zip' Project-Sentinel-Portable.zip
