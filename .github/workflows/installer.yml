@@ -116,7 +116,7 @@ jobs:
           sudo apt-get install -qy libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb dbus-x11 imagemagick tesseract-ocr
       - name: Install the tool that reads screenshots
         if: runner.os == 'macOS'
-        run: brew install --quiet tesseract
+        run: brew install --quiet tesseract imagemagick
       - run: npm ci
       - run: npm run build
       - run: npm test

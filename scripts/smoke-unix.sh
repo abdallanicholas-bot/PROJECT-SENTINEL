@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -n "${CI:-}" ] || { echo "This installs a program, so it runs only on test computers."; exit 1; }
 work="$(mktemp -d)"
+trap 'echo "::error title=Smoke test::Line $LINENO failed: $BASH_COMMAND"' ERR
 note() { sed -e 's/%/%25/g' | awk -v ORS='%0A' 1; }
 
 check() { # name, program
@@ -15,7 +16,9 @@ check() { # name, program
     sleep 3
     kill -0 "$pid" 2>/dev/null || break
     if [ "$(uname)" = Darwin ]; then screencapture -x "$shot" || true; else import -window root "$shot" || true; fi
-    text="$(tesseract "$shot" - 2>/dev/null || true)"
+    # The dark theme is hard to read for the text recognition, so it gets a large black-on-white picture.
+    "$(command -v magick || echo convert)" "$shot" -colorspace Gray -resize 250% -negate -normalize "$shot.big.png" || true
+    text="$(tesseract "$shot.big.png" - --psm 11 2>/dev/null || true)"
     if grep -q "Action Center" <<<"$text" && grep -q "Processes" <<<"$text" && [ "$(sqlite3 "$data/sentinel.db" 'SELECT count(*) FROM system_samples' 2>/dev/null || echo 0)" -gt 3 ]; then
       local tables
       tables="$(for t in system_samples process_samples apps events findings; do echo "$t: $(sqlite3 "$data/sentinel.db" "SELECT count(*) FROM $t" 2>/dev/null || echo '-')"; done)"
@@ -31,6 +34,7 @@ check() { # name, program
 }
 
 if [ "$(uname)" = Darwin ]; then
+  mkdir "$work/dmg"
   hdiutil attach -nobrowse -quiet -mountpoint "$work/dmg" Project-Sentinel-Mac.dmg
   cp -R "$work/dmg/Project Sentinel.app" /Applications/
   hdiutil detach -quiet "$work/dmg"
