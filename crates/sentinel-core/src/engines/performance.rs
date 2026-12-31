@@ -85,7 +85,7 @@ pub fn usage_by_app(procs: &[ProcessInfo]) -> Vec<AppUsage> {
         u.disk += p.disk_read_bps + p.disk_write_bps;
     }
     let mut v: Vec<_> = m.into_values().collect();
-    v.sort_by(|a, b| b.mem.cmp(&a.mem));
+    v.sort_by_key(|a| std::cmp::Reverse(a.mem));
     v
 }
 
@@ -112,7 +112,11 @@ pub fn bytes(n: f64) -> String {
         v /= 1024.0;
         i += 1;
     }
-    if i == 0 || v >= 100.0 { format!("{v:.0} {}", units[i]) } else { format!("{v:.1} {}", units[i]) }
+    if i == 0 || v >= 100.0 {
+        format!("{v:.0} {}", units[i])
+    } else {
+        format!("{v:.1} {}", units[i])
+    }
 }
 
 impl PerformanceEngine {
@@ -137,19 +141,28 @@ impl PerformanceEngine {
         if self.cpu.update(cpu, t.cpu_pct) {
             let top = latest.iter().max_by(|a, b| a.cpu.total_cmp(&b.cpu));
             let who = top.map_or(String::new(), |a| format!(" {} was the largest consumer at {:.0}%.", a.name, a.cpu));
-            out.push(with_app(Event::new(EventKind::CpuSpike, Severity::Low, format!("CPU utilization reached {cpu:.0}%"), format!("Processor use stayed above {:.0}% for several readings.{who}", t.cpu_pct)).at(ts), top));
+            out.push(with_app(
+                Event::new(EventKind::CpuSpike, Severity::Low, format!("CPU utilization reached {cpu:.0}%"), format!("Processor use stayed above {:.0}% for several readings.{who}", t.cpu_pct)).at(ts),
+                top,
+            ));
         }
         if self.mem.update(mem, t.mem_pct) {
             let top = latest.first();
             let before = self.samples.iter().map(|s| s.mem_pct()).fold(f32::MAX, f32::min);
             let who = top.map_or(String::new(), |a| format!(" {} was using the most memory ({}).", a.name, bytes(a.mem as f64)));
-            out.push(with_app(Event::new(EventKind::MemoryPressure, Severity::Medium, format!("Memory use reached {mem:.0}%"), format!("Memory use rose from {before:.0}% within the last 15 minutes.{who}")).at(ts), top));
+            out.push(with_app(
+                Event::new(EventKind::MemoryPressure, Severity::Medium, format!("Memory use reached {mem:.0}%"), format!("Memory use rose from {before:.0}% within the last 15 minutes.{who}")).at(ts),
+                top,
+            ));
         }
         if let Some(d) = disk {
             if self.disk.update(d, t.disk_pct) {
                 let top = latest.iter().max_by(|a, b| a.disk.total_cmp(&b.disk));
                 let who = top.filter(|a| a.disk > 1e6).map_or(String::new(), |a| format!(" {} was transferring {}/s.", a.name, bytes(a.disk)));
-                out.push(with_app(Event::new(EventKind::DiskSpike, Severity::Low, format!("Disk activity reached {d:.0}%"), format!("The busiest disk was active for {d:.0}% of the time.{who}")).at(ts), top));
+                out.push(with_app(
+                    Event::new(EventKind::DiskSpike, Severity::Low, format!("Disk activity reached {d:.0}%"), format!("The busiest disk was active for {d:.0}% of the time.{who}")).at(ts),
+                    top,
+                ));
             }
         }
         out
@@ -208,7 +221,17 @@ impl PerformanceEngine {
                 r.pop_front();
             }
             if r.len() == RESTART_COUNT {
-                out.push(Event::new(EventKind::ProcessRestarted, Severity::Low, format!("{} keeps restarting", p.app_name), format!("{} stopped and started again {RESTART_COUNT} times within 15 minutes.", p.name)).app(&p.app_key).pid(p.pid).at(ts));
+                out.push(
+                    Event::new(
+                        EventKind::ProcessRestarted,
+                        Severity::Low,
+                        format!("{} keeps restarting", p.app_name),
+                        format!("{} stopped and started again {RESTART_COUNT} times within 15 minutes.", p.name),
+                    )
+                    .app(&p.app_key)
+                    .pid(p.pid)
+                    .at(ts),
+                );
             }
         }
         self.exits.retain(|_, (t, _)| ts - *t <= RESTART_GAP_MS);
@@ -276,7 +299,11 @@ impl PerformanceEngine {
                     .explain(lead + &who, "When memory runs out, Windows moves data to disk, which is far slower. Programs may pause, and at the commit limit they can fail.")
                     .evidence(top_list(&apps, |a| a.mem as f64, |a| format!("{}: {} on average", a.name, bytes(a.mem as f64)), 50e6))
                     .rate(sev, Confidence::High, Basis::Observed, 0.7)
-                    .steps(&["Close programs or browser tabs you are not using.", "Open Processes and sort by memory to see the largest consumers.", "If this happens often during normal work, consider adding memory."]),
+                    .steps(&[
+                        "Close programs or browser tabs you are not using.",
+                        "Open Processes and sort by memory to see the largest consumers.",
+                        "If this happens often during normal work, consider adding memory.",
+                    ]),
                 top,
             ));
         }
@@ -286,10 +313,17 @@ impl PerformanceEngine {
             let who = top.map_or(String::new(), |a| format!(" {} is transferring the most data ({}/s).", a.name, bytes(a.disk)));
             out.push(attach(
                 Finding::new("perf:disk", Module::Performance, "disk_saturation", "A disk is saturated")
-                    .explain(format!("The busiest disk has been active {avg:.0}% of the time for at least {secs} seconds.{who}"), "While a disk is saturated, everything that reads or writes files has to wait. Updates, backups, indexing and antivirus scans commonly cause this for a while.")
+                    .explain(
+                        format!("The busiest disk has been active {avg:.0}% of the time for at least {secs} seconds.{who}"),
+                        "While a disk is saturated, everything that reads or writes files has to wait. Updates, backups, indexing and antivirus scans commonly cause this for a while.",
+                    )
                     .evidence(top_list(&apps, |a| a.disk, |a| format!("{}: {}/s input and output", a.name, bytes(a.disk)), 1e5))
                     .rate(Severity::Medium, Confidence::High, Basis::Observed, 0.6)
-                    .steps(&["Wait a few minutes: updates and scans usually finish on their own.", "Open Processes and sort by disk activity.", "If this is constant, check the drive's health with its manufacturer's tool."]),
+                    .steps(&[
+                        "Wait a few minutes: updates and scans usually finish on their own.",
+                        "Open Processes and sort by disk activity.",
+                        "If this is constant, check the drive's health with its manufacturer's tool.",
+                    ]),
                 top,
             ));
         }
@@ -303,7 +337,10 @@ impl PerformanceEngine {
                 }
                 out.push(
                     Finding::new(format!("perf:unusual:{}", a.key), Module::Performance, "unusual_activity", format!("{} is busier than usual", a.name))
-                        .explain(format!("{} has averaged {:.0}% of processor capacity, compared with its usual {:.1}%.", a.name, a.cpu, b.cpu), "A program working much harder than it normally does may be busy with a task you gave it, or it may be stuck.")
+                        .explain(
+                            format!("{} has averaged {:.0}% of processor capacity, compared with its usual {:.1}%.", a.name, a.cpu, b.cpu),
+                            "A program working much harder than it normally does may be busy with a task you gave it, or it may be stuck.",
+                        )
                         .evidence(vec![format!("Current average: {:.0}% CPU", a.cpu), format!("Usual average on this computer: {:.1}% CPU over {} readings", b.cpu, b.n)])
                         .rate(Severity::Low, Confidence::Medium, Basis::Inferred, 0.4)
                         .steps(&["If you gave it work to do, no action is needed.", "Otherwise, save your work and restart the program."])
@@ -320,9 +357,17 @@ impl PerformanceEngine {
                         format!("{} (PID {pid}) grew from {} to {} over {} minutes, at a steady rate.", h.name, bytes(l.from), bytes(l.to), l.minutes),
                         "Steady growth that never levels off can be a memory leak. It can also be normal for programs that are loading data or filling a cache.",
                     )
-                    .evidence(vec![format!("Growth: {} ({:.0}%)", bytes(l.to - l.from), (l.to / l.from - 1.0) * 100.0), format!("Rate: about {} per hour", bytes(l.per_hour)), format!("Fit to a straight line: {:.0}%", l.r2 * 100.0)])
+                    .evidence(vec![
+                        format!("Growth: {} ({:.0}%)", bytes(l.to - l.from), (l.to / l.from - 1.0) * 100.0),
+                        format!("Rate: about {} per hour", bytes(l.per_hour)),
+                        format!("Fit to a straight line: {:.0}%", l.r2 * 100.0),
+                    ])
                     .rate(if l.to > 4e9 { Severity::Medium } else { Severity::Low }, Confidence::Medium, Basis::Inferred, 0.5)
-                    .steps(&["Watch whether the growth continues.", "Save your work and restart the program to release the memory.", "If it returns, look for an update or report it to the developer."])
+                    .steps(&[
+                        "Watch whether the growth continues.",
+                        "Save your work and restart the program to release the memory.",
+                        "If it returns, look for an update or report it to the developer.",
+                    ])
                     .app(&h.app_key, &h.app_name),
             );
         }
@@ -338,7 +383,10 @@ impl PerformanceEngine {
             let owner = self.procs.values().find(|h| h.name.eq_ignore_ascii_case(&file));
             let name = owner.map_or(file.clone(), |o| o.app_name.clone());
             let mut f = Finding::new(format!("perf:restart:{exe}"), Module::Performance, "restarts", format!("{name} keeps restarting"))
-                .explain(format!("{file} stopped and started again {} times in the last 15 minutes.", r.len()), "A program that restarts repeatedly may be crashing. Some programs also restart themselves while updating.")
+                .explain(
+                    format!("{file} stopped and started again {} times in the last 15 minutes.", r.len()),
+                    "A program that restarts repeatedly may be crashing. Some programs also restart themselves while updating.",
+                )
                 .evidence(vec![format!("Program: {exe}"), format!("Restarts observed: {}", r.len())])
                 .rate(Severity::Low, Confidence::Medium, Basis::Observed, 0.4)
                 .steps(&["Check Windows Event Viewer, under Application, for crash records.", "Update or reinstall the program if it continues."]);

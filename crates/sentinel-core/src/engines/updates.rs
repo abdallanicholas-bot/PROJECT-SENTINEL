@@ -1,9 +1,17 @@
 //! Available updates, as reported by the Windows Package Manager (winget).
 //! Sentinel only reads the list. It never installs or downloads anything.
 use super::version;
-use crate::{collect::win::env_dir, error::{Error, Result}, model::*};
+use crate::{
+    collect::win::env_dir,
+    error::{Error, Result},
+    model::*,
+};
 use serde::{Deserialize, Serialize};
-use std::{os::windows::process::CommandExt, process::{Command, Stdio}, time::{Duration, Instant}};
+use std::{
+    os::windows::process::CommandExt,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

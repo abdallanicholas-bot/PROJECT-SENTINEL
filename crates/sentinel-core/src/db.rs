@@ -1,10 +1,6 @@
 //! SQLite persistence. One connection behind a mutex, WAL mode, versioned migrations
 //! and bounded tables. Structured records that are only read back whole are stored as JSON.
-use crate::{
-    error::Result,
-    model::*,
-    settings::Settings,
-};
+use crate::{error::Result, model::*, settings::Settings};
 use parking_lot::Mutex;
 use rusqlite::{params, params_from_iter, types::Value, Connection as Sql, OptionalExtension, Row};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -359,9 +355,8 @@ impl Db {
     pub fn volume_history(&self, mount: &str) -> Result<Vec<SizePoint>> {
         let sql = self.sql.lock();
         let mut st = sql.prepare("SELECT ts,mount,total,total-free FROM volume_history WHERE mount=? ORDER BY ts DESC LIMIT 2000")?;
-        let mut v: Vec<SizePoint> = st
-            .query_map([mount], |r| Ok(SizePoint { ts: r.get(0)?, path: r.get(1)?, total: r.get::<_, i64>(2)? as u64, used: r.get::<_, i64>(3)? as u64 }))?
-            .collect::<rusqlite::Result<_>>()?;
+        let mut v: Vec<SizePoint> =
+            st.query_map([mount], |r| Ok(SizePoint { ts: r.get(0)?, path: r.get(1)?, total: r.get::<_, i64>(2)? as u64, used: r.get::<_, i64>(3)? as u64 }))?.collect::<rusqlite::Result<_>>()?;
         v.reverse();
         Ok(v)
     }
@@ -411,16 +406,7 @@ impl Db {
         let sql = self.sql.lock();
         let mut st = sql.prepare("SELECT id,batch,ts,original,stored,size,app,state FROM quarantine WHERE (?1 IS NULL OR state=?1) ORDER BY ts DESC, original")?;
         let rows = st.query_map([state], |r| {
-            Ok(QuarantineItem {
-                id: r.get(0)?,
-                batch: r.get(1)?,
-                ts: r.get(2)?,
-                original: r.get(3)?,
-                stored: r.get(4)?,
-                size: r.get::<_, i64>(5)? as u64,
-                app: r.get(6)?,
-                state: r.get(7)?,
-            })
+            Ok(QuarantineItem { id: r.get(0)?, batch: r.get(1)?, ts: r.get(2)?, original: r.get(3)?, stored: r.get(4)?, size: r.get::<_, i64>(5)? as u64, app: r.get(6)?, state: r.get(7)? })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -428,10 +414,7 @@ impl Db {
     // --- notifications ---------------------------------------------------
     pub fn add_notification(&self, n: &Notification) -> Result<i64> {
         let sql = self.sql.lock();
-        sql.execute(
-            "INSERT INTO notifications(ts,module,severity,title,body,finding_id) VALUES(?,?,?,?,?,?)",
-            params![n.ts, n.module.as_str(), n.severity.as_str(), n.title, n.body, n.finding_id],
-        )?;
+        sql.execute("INSERT INTO notifications(ts,module,severity,title,body,finding_id) VALUES(?,?,?,?,?,?)", params![n.ts, n.module.as_str(), n.severity.as_str(), n.title, n.body, n.finding_id])?;
         Ok(sql.last_insert_rowid())
     }
 
@@ -527,11 +510,8 @@ mod tests {
     #[test]
     fn events_filter_by_kind_text_severity_and_app() {
         let db = Db::memory().unwrap();
-        db.add_events(&[
-            Event::new(EventKind::CpuSpike, Severity::Medium, "CPU at 100%", "x").at(10),
-            Event::new(EventKind::ProcessStarted, Severity::Info, "foo_bar started", "").at(20).app("foo"),
-        ])
-        .unwrap();
+        db.add_events(&[Event::new(EventKind::CpuSpike, Severity::Medium, "CPU at 100%", "x").at(10), Event::new(EventKind::ProcessStarted, Severity::Info, "foo_bar started", "").at(20).app("foo")])
+            .unwrap();
         let q = |q: EventQuery| db.events(&q).unwrap().len();
         assert_eq!(q(EventQuery::default()), 2);
         assert_eq!(q(EventQuery { kinds: vec![EventKind::CpuSpike], ..Default::default() }), 1);

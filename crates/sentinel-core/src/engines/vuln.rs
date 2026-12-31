@@ -4,7 +4,11 @@
 //! official CPE identifier and checks the publisher; the CVE's own version ranges are then
 //! evaluated locally against the installed version. Everything else is labelled uncertain.
 use super::version;
-use crate::{db::Db, error::{Error, Result}, model::*};
+use crate::{
+    db::Db,
+    error::{Error, Result},
+    model::*,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{cmp::Ordering, time::Duration};
@@ -23,8 +27,12 @@ pub struct Product {
 }
 
 macro_rules! p {
-    ($names:expr, $publ:expr, $v:expr, $p:expr, $url:expr) => { p!($names, $publ, $v, $p, $url, &[]) };
-    ($names:expr, $publ:expr, $v:expr, $p:expr, $url:expr, $not:expr) => { Product { names: &$names, publisher: $publ, vendor: $v, product: $p, url: $url, not: $not } };
+    ($names:expr, $publ:expr, $v:expr, $p:expr, $url:expr) => {
+        p!($names, $publ, $v, $p, $url, &[])
+    };
+    ($names:expr, $publ:expr, $v:expr, $p:expr, $url:expr, $not:expr) => {
+        Product { names: &$names, publisher: $publ, vendor: $v, product: $p, url: $url, not: $not }
+    };
 }
 
 pub const PRODUCTS: &[Product] = &[
@@ -44,7 +52,14 @@ pub const PRODUCTS: &[Product] = &[
     p!(["git lfs"], "github", "git_large_file_storage_project", "git_large_file_storage", "https://git-lfs.com/"),
     p!(["tortoisegit"], "tortoisegit", "tortoisegit", "tortoisegit", "https://tortoisegit.org/download/"),
     p!(["node.js"], "node.js", "nodejs", "node.js", "https://nodejs.org/en/download"),
-    p!(["python 3", "python 2", "python"], "python", "python", "python", "https://www.python.org/downloads/windows/", &["launcher", "pip", "documentation", "tcl", "test suite", "utility", "standard library", "development libraries", "add to path", "core interpreter", "executables"]),
+    p!(
+        ["python 3", "python 2", "python"],
+        "python",
+        "python",
+        "python",
+        "https://www.python.org/downloads/windows/",
+        &["launcher", "pip", "documentation", "tcl", "test suite", "utility", "standard library", "development libraries", "add to path", "core interpreter", "executables"]
+    ),
     p!(["putty"], "simon tatham", "putty", "putty", "https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html"),
     p!(["winscp"], "martin prikryl", "winscp", "winscp", "https://winscp.net/eng/download.php"),
     p!(["filezilla"], "tim kosse", "filezilla-project", "filezilla_client", "https://filezilla-project.org/", &["server"]),
@@ -172,7 +187,13 @@ pub fn guess(app: &Application) -> Option<ProductMatch> {
     };
     let product = slug(&crate::collect::inventory::base_name(&app.name));
     let vendor = app.publisher.as_deref().map(|p| slug(p.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("")))?;
-    (product.len() > 2 && vendor.len() > 2).then(|| ProductMatch { vendor, product, confidence: Confidence::Low, reason: "The identifier was guessed from the application's name and publisher.".into(), url: None })
+    (product.len() > 2 && vendor.len() > 2).then(|| ProductMatch {
+        vendor,
+        product,
+        confidence: Confidence::Low,
+        reason: "The identifier was guessed from the application's name and publisher.".into(),
+        url: None,
+    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -294,7 +315,8 @@ pub fn parse_nvd(v: &Value) -> Vec<Cve> {
             }
             let refs: Vec<&Value> = c["references"].as_array().into_iter().flatten().collect();
             let advisory = |r: &&Value| r["tags"].as_array().is_some_and(|t| t.iter().any(|t| t == "Vendor Advisory" || t == "Patch"));
-            let mut references: Vec<String> = refs.iter().copied().filter(|r| advisory(r)).chain(refs.iter().copied().filter(|r| !advisory(r))).filter_map(|r| text(&r["url"])).filter(|u| u.starts_with("https://")).collect();
+            let mut references: Vec<String> =
+                refs.iter().copied().filter(|r| advisory(r)).chain(refs.iter().copied().filter(|r| !advisory(r))).filter_map(|r| text(&r["url"])).filter(|u| u.starts_with("https://")).collect();
             let mut seen = std::collections::HashSet::new();
             references.retain(|r| seen.insert(r.clone()));
             references.truncate(6);
@@ -339,7 +361,12 @@ pub fn affects(cve: &Cve, product: &ProductMatch, installed: Option<&str>) -> Op
         }
         let bounded = r.start_inc.is_some() || r.start_exc.is_some() || r.end_inc.is_some() || r.end_exc.is_some();
         let Some(v) = installed.filter(|v| version::is_known(Some(v))) else {
-            let a = Affected { confidence: Confidence::Low, reason: "The installed version is unknown, so Sentinel cannot tell whether this applies.".into(), fixed_in: r.end_exc.clone(), range: describe(r) };
+            let a = Affected {
+                confidence: Confidence::Low,
+                reason: "The installed version is unknown, so Sentinel cannot tell whether this applies.".into(),
+                fixed_in: r.end_exc.clone(),
+                range: describe(r),
+            };
             best.get_or_insert(a);
             continue;
         };
@@ -426,7 +453,17 @@ pub fn evaluate(db: &Db, app: &Application, include_guesses: bool) -> Result<(Ve
         .into_iter()
         .filter_map(|cve| {
             let a = affects(&cve, &pm, app.version.as_deref())?;
-            Some(VulnMatch { cve, app_key: app.key.clone(), app_name: app.name.clone(), installed: app.version.clone(), confidence: a.confidence, reason: a.reason, fixed_in: a.fixed_in, affected: a.range, checked: fetched })
+            Some(VulnMatch {
+                cve,
+                app_key: app.key.clone(),
+                app_name: app.name.clone(),
+                installed: app.version.clone(),
+                confidence: a.confidence,
+                reason: a.reason,
+                fixed_in: a.fixed_in,
+                affected: a.range,
+                checked: fetched,
+            })
         })
         .collect();
     out.sort_by(|a, b| (b.confidence, b.cve.known_exploited).cmp(&(a.confidence, a.cve.known_exploited)).then(b.cve.cvss.unwrap_or(0.0).total_cmp(&a.cve.cvss.unwrap_or(0.0))));
@@ -537,7 +574,9 @@ pub fn finding(app: &Application, matches: &[VulnMatch], available: Option<&str>
     let mut evidence: Vec<String> = sure
         .iter()
         .take(6)
-        .map(|m| format!("{}: CVSS {}, affects {}{}", m.cve.id, m.cve.cvss.map_or("not rated".into(), |c| format!("{c:.1}")), m.affected, if m.cve.known_exploited { ", known to be exploited" } else { "" }))
+        .map(|m| {
+            format!("{}: CVSS {}, affects {}{}", m.cve.id, m.cve.cvss.map_or("not rated".into(), |c| format!("{c:.1}")), m.affected, if m.cve.known_exploited { ", known to be exploited" } else { "" })
+        })
         .collect();
     if n > 6 {
         evidence.push(format!("and {} more", n - 6));
@@ -569,7 +608,14 @@ mod tests {
     use serde_json::json;
 
     fn app(name: &str, publisher: &str, version: &str) -> Application {
-        Application { key: format!("desktop:{}", name.to_lowercase()), name: name.into(), publisher: (!publisher.is_empty()).then(|| publisher.into()), version: (!version.is_empty()).then(|| version.into()), source: "desktop".into(), ..Default::default() }
+        Application {
+            key: format!("desktop:{}", name.to_lowercase()),
+            name: name.into(),
+            publisher: (!publisher.is_empty()).then(|| publisher.into()),
+            version: (!version.is_empty()).then(|| version.into()),
+            source: "desktop".into(),
+            ..Default::default()
+        }
     }
 
     fn page() -> Value {
@@ -603,7 +649,15 @@ mod tests {
         assert_eq!(c("7-Zip 23.01 (x64)", "Igor Pavlov"), Some(("7-zip".into(), Confidence::High)));
         assert_eq!(c("7-Zip 23.01", ""), Some(("7-zip".into(), Confidence::Medium)));
         assert_eq!(c("7-Zip 23.01", "Someone Else"), Some(("7-zip".into(), Confidence::Low)));
-        for (n, p) in [("GitKraken", "Axosoft"), ("GitHub Desktop", "GitHub, Inc."), ("Steamworks Common", "Valve"), ("Python Launcher", "Python Software Foundation"), ("Microsoft Edge WebView2 Runtime", "Microsoft"), ("Zoominfo", "Zoom"), ("Google Drive", "Google")] {
+        for (n, p) in [
+            ("GitKraken", "Axosoft"),
+            ("GitHub Desktop", "GitHub, Inc."),
+            ("Steamworks Common", "Valve"),
+            ("Python Launcher", "Python Software Foundation"),
+            ("Microsoft Edge WebView2 Runtime", "Microsoft"),
+            ("Zoominfo", "Zoom"),
+            ("Google Drive", "Google"),
+        ] {
             assert_eq!(c(n, p), None, "{n}");
         }
     }

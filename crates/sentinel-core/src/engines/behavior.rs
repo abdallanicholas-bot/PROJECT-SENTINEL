@@ -49,10 +49,17 @@ pub fn unusual_child(p: &ProcessInfo, parent: &ProcessInfo) -> Option<Finding> {
     }
     Some(
         Finding::new(format!("behavior:child:{pn}:{c}"), Module::Behavior, "unusual_child", format!("{} started {}", parent.app_name, p.name))
-            .explain(format!("{} (PID {}) started {} (PID {}).", parent.name, parent.pid, p.name, p.pid), "Document programs rarely need command tools. Harmful documents sometimes start them, but add-ins, macros and support tools also do this legitimately.")
+            .explain(
+                format!("{} (PID {}) started {} (PID {}).", parent.name, parent.pid, p.name, p.pid),
+                "Document programs rarely need command tools. Harmful documents sometimes start them, but add-ins, macros and support tools also do this legitimately.",
+            )
             .evidence(vec![format!("Parent process: {}", parent.exe.as_deref().unwrap_or(&parent.name)), format!("Child process: {}", p.exe.as_deref().unwrap_or(&p.name))])
             .rate(Severity::Medium, Confidence::Medium, Basis::Inferred, 0.8)
-            .steps(&["Think about whether you opened a document or ran a macro at that time.", "If you did not expect this, close the document and scan the computer with Windows Security.", "Avoid enabling macros in files you did not ask for."])
+            .steps(&[
+                "Think about whether you opened a document or ran a macro at that time.",
+                "If you did not expect this, close the document and scan the computer with Windows Security.",
+                "Avoid enabling macros in files you did not ask for.",
+            ])
             .app(&parent.app_key, &parent.app_name),
     )
 }
@@ -71,7 +78,10 @@ pub fn transient_process(p: &ProcessInfo, d: Option<&FileDetails>, external: boo
     let sev = if external { Severity::Medium } else { Severity::Low };
     Some(
         Finding::new(format!("behavior:transient:{}", exe.to_lowercase()), Module::Behavior, "transient_program", format!("An unsigned program is running from {place}"))
-            .explain(format!("{} is running from {place} and has no valid digital signature.", p.name), "Installers and portable tools often work this way. Unwanted software does too, because these folders need no permission to write to.")
+            .explain(
+                format!("{} is running from {place} and has no valid digital signature.", p.name),
+                "Installers and portable tools often work this way. Unwanted software does too, because these folders need no permission to write to.",
+            )
             .evidence(ev)
             .rate(sev, Confidence::Medium, Basis::Inferred, 0.6)
             .steps(&["If you just downloaded or started this program, no action is needed.", "If you do not recognise it, scan the file with Windows Security."])
@@ -97,7 +107,10 @@ pub fn startup_finding(e: &StartupEntry, app: Option<(&str, &str)>, d: Option<&F
         ev.push(format!("The program is in {t}, which is unusual for something that starts with Windows."));
     }
     let f = Finding::new(format!("behavior:startup:{}:{}", e.location, e.name).to_lowercase(), Module::Behavior, "new_startup", format!("{} now starts with Windows", e.name))
-        .explain("A new startup entry was registered since Sentinel last looked.", "Startup programs run every time you sign in and can slow it down. Many applications add one when installed. Unwanted software uses the same method to stay active.")
+        .explain(
+            "A new startup entry was registered since Sentinel last looked.",
+            "Startup programs run every time you sign in and can slow it down. Many applications add one when installed. Unwanted software uses the same method to stay active.",
+        )
         .evidence(ev)
         .rate(sev, if sev >= Severity::Medium { Confidence::Medium } else { Confidence::High }, Basis::Observed, 0.6)
         .steps(&["If you just installed or updated this application, this is expected.", "To stop it from starting, open Startup apps in Windows Settings and turn it off."]);
@@ -124,10 +137,21 @@ pub fn expected_reader(browser: &str, p: &ProcessInfo) -> bool {
 pub fn sensitive_finding(browser: &str, what: &str, p: &ProcessInfo, d: Option<&FileDetails>) -> Finding {
     let sev = if is_unsigned(d) { Severity::High } else { Severity::Medium };
     Finding::new(format!("behavior:sensitive:{}:{browser}:{what}", p.app_key).to_lowercase(), Module::Behavior, "sensitive_access", format!("{} opened {browser} {what}", p.app_name))
-        .explain(format!("{} (PID {}) had the file where {browser} keeps {what} open.", p.name, p.pid), "Only the browser itself normally needs this file. Backup, synchronisation, security and browser-import tools also read it. Password-stealing software does as well.")
-        .evidence(vec![format!("Program: {}", p.exe.as_deref().unwrap_or("path not available")), signature_line(d), "Source: Windows Restart Manager, which lists programs that hold a file open.".into()])
+        .explain(
+            format!("{} (PID {}) had the file where {browser} keeps {what} open.", p.name, p.pid),
+            "Only the browser itself normally needs this file. Backup, synchronisation, security and browser-import tools also read it. Password-stealing software does as well.",
+        )
+        .evidence(vec![
+            format!("Program: {}", p.exe.as_deref().unwrap_or("path not available")),
+            signature_line(d),
+            "Source: Windows Restart Manager, which lists programs that hold a file open.".into(),
+        ])
         .rate(sev, Confidence::Medium, Basis::Observed, 0.9)
-        .steps(&["If this is your backup, security or import tool, you can dismiss this finding.", "If you do not recognise the program, scan it with Windows Security.", "If you find it was harmful, change the passwords saved in this browser from another device."])
+        .steps(&[
+            "If this is your backup, security or import tool, you can dismiss this finding.",
+            "If you do not recognise the program, scan it with Windows Security.",
+            "If you find it was harmful, change the passwords saved in this browser from another device.",
+        ])
         .app(&p.app_key, &p.app_name)
 }
 
@@ -174,7 +198,11 @@ pub fn assess(app: &Application, running: usize, connections: &[Connection], fin
     }
     let hosts: HashSet<_> = connections.iter().filter(|c| c.scope == "internet").filter_map(|c| c.remote_addr.as_ref()).collect();
     if !hosts.is_empty() {
-        add(format!("Connected to {} internet address{}. Most applications do this for updates, content or sign-in.", hosts.len(), if hosts.len() == 1 { "" } else { "es" }), "ordinary", Basis::Observed);
+        add(
+            format!("Connected to {} internet address{}. Most applications do this for updates, content or sign-in.", hosts.len(), if hosts.len() == 1 { "" } else { "es" }),
+            "ordinary",
+            Basis::Observed,
+        );
     }
     if connections.iter().any(|c| c.state == "Listening" && c.local_addr != "127.0.0.1" && c.local_addr != "::1") {
         add("Accepts connections from other devices on the network. Common for games, media servers and sharing tools.".into(), "notable", Basis::Observed);

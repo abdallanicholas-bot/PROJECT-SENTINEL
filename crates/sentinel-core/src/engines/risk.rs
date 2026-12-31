@@ -96,13 +96,19 @@ pub struct Rule {
 pub fn methodology() -> Vec<Rule> {
     let r = |title, detail: &str| Rule { title, detail: detail.into() };
     vec![
-        Rule { title: "Severity sets the starting point", detail: format!("Info {}, low {}, medium {}, high {}, critical {}.", base(Severity::Info), base(Severity::Low), base(Severity::Medium), base(Severity::High), base(Severity::Critical)) },
+        Rule {
+            title: "Severity sets the starting point",
+            detail: format!("Info {}, low {}, medium {}, high {}, critical {}.", base(Severity::Info), base(Severity::Low), base(Severity::Medium), base(Severity::High), base(Severity::Critical)),
+        },
         r("Confidence reduces it", "High confidence keeps the full value, medium keeps 75% and low keeps 40%."),
         r("Impact adjusts it", "A finding that could affect only a small part of the system loses up to 30% of its value."),
         r("Context adds a little for security findings", "Known exploitation adds 12, an unsigned program 5, internet use 4 and running right now 3."),
         r("Uncertain findings are limited", "A low-confidence finding can never score above 39, so a guess cannot look like an emergency."),
         r("Scores map to three recommendation classes", "0-19 is informational, 20-54 is recommended and 55 or more requires attention."),
-        r("System health", "Health starts at 100. The most serious open finding removes 45% of its score, each further finding removes 4% of its score (20 at most), and current resource pressure removes up to 15."),
+        r(
+            "System health",
+            "Health starts at 100. The most serious open finding removes 45% of its score, each further finding removes 4% of its score (20 at most), and current resource pressure removes up to 15.",
+        ),
     ]
 }
 
@@ -155,7 +161,7 @@ mod tests {
         let bad = scored(f(Severity::Critical, Confidence::High, Module::Software), Context::default());
         let mut done = bad.clone();
         done.status = FindingStatus::Resolved;
-        assert!(health(&[bad.clone()], 0.0) < 65);
+        assert!(health(std::slice::from_ref(&bad), 0.0) < 65);
         assert_eq!(health(&[done], 0.0), 100);
         assert!(health(&vec![bad; 50], 100.0) < 40);
     }

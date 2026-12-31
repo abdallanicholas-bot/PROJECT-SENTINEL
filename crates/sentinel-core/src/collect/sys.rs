@@ -1,6 +1,9 @@
 //! CPU, memory, disk, network, GPU and process sampling.
 use super::win::*;
-use crate::{error::{Error, Result}, model::*};
+use crate::{
+    error::{Error, Result},
+    model::*,
+};
 use parking_lot::Mutex;
 use std::time::Instant;
 use sysinfo::{Networks, ProcessesToUpdate, System};
@@ -44,7 +47,7 @@ impl Pdh {
         unsafe {
             let mut v: PDH_FMT_COUNTERVALUE = std::mem::zeroed();
             let ok = PdhGetFormattedCounterValue(c?, PDH_FMT_DOUBLE, std::ptr::null_mut(), &mut v) == 0 && v.CStatus <= 1;
-            ok.then(|| v.Anonymous.doubleValue)
+            ok.then_some(v.Anonymous.doubleValue)
         }
     }
 
@@ -62,13 +65,7 @@ impl Pdh {
             if PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &mut size, &mut count, items) != 0 {
                 return None;
             }
-            Some(
-                std::slice::from_raw_parts(items, count as usize)
-                    .iter()
-                    .filter(|i| i.FmtValue.CStatus <= 1)
-                    .map(|i| (from_ptr(i.szName), i.FmtValue.Anonymous.doubleValue))
-                    .collect(),
-            )
+            Some(std::slice::from_raw_parts(items, count as usize).iter().filter(|i| i.FmtValue.CStatus <= 1).map(|i| (from_ptr(i.szName), i.FmtValue.Anonymous.doubleValue)).collect())
         }
     }
 }
@@ -136,11 +133,7 @@ impl Sampler {
         let secs = st.last_net.elapsed().as_secs_f64().max(0.001);
         st.last_net = Instant::now();
         // Loopback and virtual adapters repeat traffic already counted on the physical one.
-        let (rx, tx) = st
-            .nets
-            .iter()
-            .filter(|(n, _)| !is_virtual_adapter(&n.to_string_lossy()))
-            .fold((0u64, 0u64), |a, (_, d)| (a.0 + d.received(), a.1 + d.transmitted()));
+        let (rx, tx) = st.nets.iter().filter(|(n, _)| !is_virtual_adapter(&n.to_string_lossy())).fold((0u64, 0u64), |a, (_, d)| (a.0 + d.received(), a.1 + d.transmitted()));
 
         let mut perf: PERFORMANCE_INFORMATION = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
@@ -225,11 +218,7 @@ mod tests {
     #[test]
     fn gpu_usage_is_the_busiest_engine_not_the_sum_of_all() {
         let v = |n: &str, x| (n.to_string(), x);
-        let items = [
-            v("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 30.0),
-            v("pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 25.0),
-            v("pid_2_luid_0x0_0x1_phys_0_eng_1_engtype_Copy", 40.0),
-        ];
+        let items = [v("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 30.0), v("pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 25.0), v("pid_2_luid_0x0_0x1_phys_0_eng_1_engtype_Copy", 40.0)];
         assert_eq!(busiest_gpu_engine(&items), Some(55.0));
         assert_eq!(busiest_gpu_engine(&[]), None);
     }

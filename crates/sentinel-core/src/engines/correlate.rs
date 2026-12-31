@@ -65,7 +65,10 @@ fn build(key: String, fs: Vec<&Finding>, events: &[Event]) -> Investigation {
     let mut timeline: Vec<Event> = events
         .iter()
         .filter(|e| e.ts >= first_seen - LEAD_MS && e.ts <= last_seen + 60_000)
-        .filter(|e| (lead.app_key.is_some() && e.app_key == lead.app_key) || (modules.contains(&Module::Performance) && matches!(e.kind, EventKind::CpuSpike | EventKind::MemoryPressure | EventKind::DiskSpike)))
+        .filter(|e| {
+            (lead.app_key.is_some() && e.app_key == lead.app_key)
+                || (modules.contains(&Module::Performance) && matches!(e.kind, EventKind::CpuSpike | EventKind::MemoryPressure | EventKind::DiskSpike))
+        })
         .cloned()
         .collect();
     timeline.sort_by_key(|e| (e.ts, e.id));
@@ -89,7 +92,9 @@ fn build(key: String, fs: Vec<&Finding>, events: &[Event]) -> Investigation {
     }
     let software = modules.contains(&Module::Software);
     let uncertainty = match (modules.len() > 1, software) {
-        (true, true) => format!("These observations concern the same application, but Sentinel has no evidence that one caused another. An outdated or vulnerable version does not mean that {who} has been compromised."),
+        (true, true) => format!(
+            "These observations concern the same application, but Sentinel has no evidence that one caused another. An outdated or vulnerable version does not mean that {who} has been compromised."
+        ),
         (true, false) => "These observations concern the same application in the same period. That can be a coincidence, and it does not prove a common cause.".to_string(),
         _ if fs.iter().any(|f| f.basis == Basis::Inferred) => "Part of this is Sentinel's interpretation of what it measured. Consider what you were doing at the time.".to_string(),
         _ => "This was measured directly. The cause can still be ordinary, such as work you started yourself.".to_string(),

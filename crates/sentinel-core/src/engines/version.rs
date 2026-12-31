@@ -33,7 +33,11 @@ fn parse(v: &str) -> Option<Vec<Part>> {
             match cur.as_str() {
                 "dev" | "nightly" | "canary" | "snapshot" => Part::Pre(0),
                 "a" | "alpha" if out.len() > 2 || cur == "alpha" => {
-                    if cur == "a" { Part::Letter("a".into()) } else { Part::Pre(1) }
+                    if cur == "a" {
+                        Part::Letter("a".into())
+                    } else {
+                        Part::Pre(1)
+                    }
                 }
                 "beta" => Part::Pre(2),
                 "pre" | "preview" => Part::Pre(3),

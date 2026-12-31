@@ -1,8 +1,17 @@
 //! Diagnostic reports as JSON or self-contained HTML, and PDF through Microsoft Edge.
 use super::{correlate::Investigation, performance::bytes};
-use crate::{error::{Error, Result}, model::*};
+use crate::{
+    error::{Error, Result},
+    model::*,
+};
 use serde::Serialize;
-use std::{fmt::Write, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Command, Stdio}, time::{Duration, Instant}};
+use std::{
+    fmt::Write,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
@@ -75,9 +84,24 @@ pub fn html(r: &Report) -> String {
         r.sample_count,
         e(&r.app_version)
     );
-    let _ = write!(h, "<h2>Summary</h2><p>System health: <strong>{} of 100</strong>. Open findings: <strong>{}</strong>. Investigations: <strong>{}</strong>.</p>", r.health, r.findings.len(), r.investigations.len());
+    let _ = write!(
+        h,
+        "<h2>Summary</h2><p>System health: <strong>{} of 100</strong>. Open findings: <strong>{}</strong>. Investigations: <strong>{}</strong>.</p>",
+        r.health,
+        r.findings.len(),
+        r.investigations.len()
+    );
     let s = &r.specs;
-    let _ = write!(h, "<h2>System</h2><table><tr><td>Windows</td><td>{} (build {})</td></tr><tr><td>Processor</td><td>{}, {} cores, {} threads</td></tr><tr><td>Memory</td><td>{}</td></tr></table>", e(&s.os), e(&s.os_build), e(&s.cpu_model), s.physical_cores, s.logical_cores, bytes(s.mem_total as f64));
+    let _ = write!(
+        h,
+        "<h2>System</h2><table><tr><td>Windows</td><td>{} (build {})</td></tr><tr><td>Processor</td><td>{}, {} cores, {} threads</td></tr><tr><td>Memory</td><td>{}</td></tr></table>",
+        e(&s.os),
+        e(&s.os_build),
+        e(&s.cpu_model),
+        s.physical_cores,
+        s.logical_cores,
+        bytes(s.mem_total as f64)
+    );
     h += "<h2>Resource use</h2>";
     if r.sample_count == 0 {
         h += "<p class=\"m\">No readings were recorded in this period.</p>";
@@ -93,14 +117,25 @@ pub fn html(r: &Report) -> String {
     }
     h += "<h2>Drives</h2><table><tr><th>Drive</th><th class=\"n\">Size</th><th class=\"n\">Free</th></tr>";
     for v in &r.volumes {
-        let _ = write!(h, "<tr><td>{} {}</td><td class=\"n\">{}</td><td class=\"n\">{} ({:.0}%)</td></tr>", e(&v.mount), e(&v.label), bytes(v.total as f64), bytes(v.free as f64), pct(v.free, v.total));
+        let _ =
+            write!(h, "<tr><td>{} {}</td><td class=\"n\">{}</td><td class=\"n\">{} ({:.0}%)</td></tr>", e(&v.mount), e(&v.label), bytes(v.total as f64), bytes(v.free as f64), pct(v.free, v.total));
     }
     h += "</table><h2>Findings and recommendations</h2>";
     if r.findings.is_empty() {
         h += "<p>No open findings.</p>";
     }
     for f in &r.findings {
-        let _ = write!(h, "<div class=\"f\"><h3>{}</h3><p class=\"m\">Score {} of 100. Severity {}, confidence {}, {}.</p><p>{}</p><p>{}</p><strong>Evidence</strong>", e(&f.title), f.score, f.severity.as_str(), f.confidence.as_str(), f.basis.as_str(), e(&f.what), e(&f.why));
+        let _ = write!(
+            h,
+            "<div class=\"f\"><h3>{}</h3><p class=\"m\">Score {} of 100. Severity {}, confidence {}, {}.</p><p>{}</p><p>{}</p><strong>Evidence</strong>",
+            e(&f.title),
+            f.score,
+            f.severity.as_str(),
+            f.confidence.as_str(),
+            f.basis.as_str(),
+            e(&f.what),
+            e(&f.why)
+        );
         list(&mut h, &f.evidence);
         h += "<strong>Suggested next steps</strong>";
         list(&mut h, &f.next_steps);
@@ -114,7 +149,15 @@ pub fn html(r: &Report) -> String {
     }
     h += "<h2>Largest processes now</h2><table><tr><th>Process</th><th class=\"n\">PID</th><th class=\"n\">CPU</th><th class=\"n\">Memory</th><th>Location</th></tr>";
     for p in &r.top_processes {
-        let _ = write!(h, "<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{:.1}%</td><td class=\"n\">{}</td><td>{}</td></tr>", e(&p.name), p.pid, p.cpu, bytes(p.mem as f64), e(p.exe.as_deref().unwrap_or("not available")));
+        let _ = write!(
+            h,
+            "<tr><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{:.1}%</td><td class=\"n\">{}</td><td>{}</td></tr>",
+            e(&p.name),
+            p.pid,
+            p.cpu,
+            bytes(p.mem as f64),
+            e(p.exe.as_deref().unwrap_or("not available"))
+        );
     }
     h += "</table><h2>Events</h2><table><tr><th>Time</th><th>Event</th><th>Details</th></tr>";
     for x in &r.events {

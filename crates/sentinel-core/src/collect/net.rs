@@ -1,7 +1,14 @@
 //! TCP/UDP endpoints with owning processes, address classification and reverse DNS.
 use super::win::*;
-use crate::{error::{Error, Result}, model::*};
-use std::{ffi::c_void, net::{IpAddr, Ipv4Addr, Ipv6Addr}, ptr};
+use crate::{
+    error::{Error, Result},
+    model::*,
+};
+use std::{
+    ffi::c_void,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    ptr,
+};
 use windows_sys::Win32::{NetworkManagement::IpHelper::*, Networking::WinSock::*};
 
 fn table(call: impl Fn(*mut c_void, *mut u32) -> u32) -> Result<Vec<u64>> {
@@ -70,7 +77,11 @@ pub fn scope(ip: IpAddr) -> &'static str {
         IpAddr::V4(v) => v.is_private() || v.is_link_local() || (v.octets()[0] == 100 && v.octets()[1] & 0xC0 == 64),
         IpAddr::V6(v) => v.segments()[0] & 0xfe00 == 0xfc00 || v.segments()[0] & 0xffc0 == 0xfe80,
     };
-    if local { "local network" } else { "internet" }
+    if local {
+        "local network"
+    } else {
+        "internet"
+    }
 }
 
 fn make(pid: u32, protocol: &str, local: IpAddr, lport: u32, remote: Option<(IpAddr, u32)>, state: &str) -> Connection {
@@ -101,10 +112,14 @@ pub fn connections() -> Result<Vec<Connection>> {
     let mut out = vec![];
     unsafe {
         let t = table(|p, s| GetExtendedTcpTable(p, s, 0, inet, TCP_TABLE_OWNER_PID_ALL, 0))?;
-        out.extend(rows::<MIB_TCPROW_OWNER_PID>(&t).into_iter().map(|r| make(r.dwOwningPid, "TCP", v4(r.dwLocalAddr), r.dwLocalPort, Some((v4(r.dwRemoteAddr), r.dwRemotePort)), tcp_state(r.dwState))));
+        out.extend(
+            rows::<MIB_TCPROW_OWNER_PID>(&t).into_iter().map(|r| make(r.dwOwningPid, "TCP", v4(r.dwLocalAddr), r.dwLocalPort, Some((v4(r.dwRemoteAddr), r.dwRemotePort)), tcp_state(r.dwState))),
+        );
         // IPv6 or UDP being unavailable must not hide the IPv4 results.
         if let Ok(t) = table(|p, s| GetExtendedTcpTable(p, s, 0, inet6, TCP_TABLE_OWNER_PID_ALL, 0)) {
-            out.extend(rows::<MIB_TCP6ROW_OWNER_PID>(&t).into_iter().map(|r| make(r.dwOwningPid, "TCPv6", v6(r.ucLocalAddr), r.dwLocalPort, Some((v6(r.ucRemoteAddr), r.dwRemotePort)), tcp_state(r.dwState))));
+            out.extend(
+                rows::<MIB_TCP6ROW_OWNER_PID>(&t).into_iter().map(|r| make(r.dwOwningPid, "TCPv6", v6(r.ucLocalAddr), r.dwLocalPort, Some((v6(r.ucRemoteAddr), r.dwRemotePort)), tcp_state(r.dwState))),
+            );
         }
         if let Ok(t) = table(|p, s| GetExtendedUdpTable(p, s, 0, inet, UDP_TABLE_OWNER_PID, 0)) {
             out.extend(rows::<MIB_UDPROW_OWNER_PID>(&t).into_iter().map(|r| make(r.dwOwningPid, "UDP", v4(r.dwLocalAddr), r.dwLocalPort, None, "Bound")));

@@ -1,5 +1,8 @@
 //! User preferences, validated on every write and stored as one JSON row.
-use crate::{error::{Error, Result}, model::Severity};
+use crate::{
+    error::{Error, Result},
+    model::Severity,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

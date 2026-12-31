@@ -5,7 +5,10 @@ use std::{ffi::c_void, fs::File, os::windows::io::AsRawHandle, path::Path, ptr};
 use windows_sys::{
     core::GUID,
     Win32::{
-        Security::{Cryptography::{Catalog::*, *}, WinTrust::*},
+        Security::{
+            Cryptography::{Catalog::*, *},
+            WinTrust::*,
+        },
         Storage::FileSystem::*,
     },
 };
@@ -35,7 +38,7 @@ pub fn version_info(path: &Path) -> FileDetails {
         let mut langs = vec![];
         if let Some((p, len)) = query(r"\VarFileInfo\Translation") {
             let pairs = std::slice::from_raw_parts(p.cast::<u16>(), len as usize / 2);
-            langs.extend(pairs.chunks_exact(2).map(|c| format!("{:04x}{:04x}", c[0], c[1])));
+            langs.extend(pairs.as_chunks::<2>().0.iter().map(|c| format!("{:04x}{:04x}", c[0], c[1])));
         }
         langs.extend(["040904b0".to_string(), "040904e4".into(), "000004b0".into()]);
         let text = |name: &str| {
@@ -153,7 +156,9 @@ pub fn signature(path: &Path) -> Signature {
         TRUST_E_NOSIGNATURE | TRUST_E_SUBJECT_FORM_UNKNOWN | TRUST_E_PROVIDER_UNKNOWN => {
             Signature { status: "unsigned".into(), signer: None, detail: "No digital signature was found. Many legitimate small or open-source tools are unsigned.".into() }
         }
-        e => Signature { status: "invalid".into(), signer, detail: format!("Windows could not verify the signature (0x{:08X}). It may be expired, untrusted, or the file may have changed.", e as u32) },
+        e => {
+            Signature { status: "invalid".into(), signer, detail: format!("Windows could not verify the signature (0x{:08X}). It may be expired, untrusted, or the file may have changed.", e as u32) }
+        }
     }
 }
 

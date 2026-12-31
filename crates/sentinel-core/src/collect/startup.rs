@@ -1,6 +1,9 @@
 //! Startup registrations, services, configuration values and file-in-use queries.
 use super::win::*;
-use crate::{error::{Error, Result}, model::*};
+use crate::{
+    error::{Error, Result},
+    model::*,
+};
 use std::path::{Path, PathBuf};
 use windows_sys::Win32::System::{RestartManager::*, Services::*};
 use winreg::{enums::*, RegKey, HKEY};
@@ -157,19 +160,20 @@ fn users_of(file: &Path) -> Result<Vec<u32>> {
             }
         }
         RmEndSession(session);
-        if rc == 0 { Ok(pids) } else { Err(fail(rc)) }
+        if rc == 0 {
+            Ok(pids)
+        } else {
+            Err(fail(rc))
+        }
     }
 }
 
 pub fn sensitive_files() -> Vec<(String, String, PathBuf)> {
     let mut out = vec![];
     if let Some(local) = env_dir("LOCALAPPDATA") {
-        for (browser, dir) in [
-            ("Google Chrome", r"Google\Chrome\User Data"),
-            ("Microsoft Edge", r"Microsoft\Edge\User Data"),
-            ("Brave", r"BraveSoftware\Brave-Browser\User Data"),
-            ("Vivaldi", r"Vivaldi\User Data"),
-        ] {
+        for (browser, dir) in
+            [("Google Chrome", r"Google\Chrome\User Data"), ("Microsoft Edge", r"Microsoft\Edge\User Data"), ("Brave", r"BraveSoftware\Brave-Browser\User Data"), ("Vivaldi", r"Vivaldi\User Data")]
+        {
             let base = local.join(dir);
             for profile in std::fs::read_dir(&base).into_iter().flatten().flatten() {
                 let n = profile.file_name().to_string_lossy().into_owned();
