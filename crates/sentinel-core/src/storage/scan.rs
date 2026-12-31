@@ -433,7 +433,7 @@ pub fn low_space(v: &VolumeInfo, limit_pct: f32) -> Option<Finding> {
         Finding::new(format!("storage:low:{}", v.mount), Module::Storage, "low_space", format!("Drive {} is almost full", v.mount.trim_end_matches('\\')))
             .explain(
                 format!("{} of {} is free ({free:.0}%).", bytes(v.free as f64), bytes(v.total as f64)),
-                &format!("{} needs free space for updates, virtual memory and temporary files. A full drive can cause errors and slow the computer down.", crate::platform::NAME),
+                format!("{} needs free space for updates, virtual memory and temporary files. A full drive can cause errors and slow the computer down.", crate::platform::NAME),
             )
             .evidence(vec![format!("Free: {}", bytes(v.free as f64)), format!("Your warning limit: {limit_pct:.0}% free")])
             .rate(sev, Confidence::High, Basis::Observed, 0.8)

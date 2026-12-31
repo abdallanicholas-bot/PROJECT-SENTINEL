@@ -122,13 +122,13 @@ mod unix_tests {
             |key: &str, dir: Option<&str>, exe: &str| Application { key: key.into(), name: key.into(), install_location: dir.map(Into::into), executables: vec![exe.into()], ..Default::default() };
         let i = AppIndex::new(vec![
             app("chrome", Some("/opt/google/chrome"), "/opt/google/chrome/google-chrome"),
-            app("editor", Some("/usr/bin"), "/usr/bin/editor"),
+            app("editor", Some("/usr/local/bin"), "/usr/local/bin/editor"),
             app("tool", Some("/Applications/Tool.app"), "/Applications/Tool.app/Contents/MacOS/Tool"),
         ]);
         let id = |p: &str| i.identify("x", Some(p), None, None).key;
         assert_eq!(id("/opt/google/chrome/chrome"), "chrome");
-        assert_eq!(id("/usr/bin/editor"), "editor");
-        assert_eq!(id("/usr/bin/other"), "exe:/usr/bin/other", "a shared folder belongs to nobody");
+        assert_eq!(id("/usr/local/bin/editor"), "editor");
+        assert_eq!(id("/usr/local/bin/other"), "exe:/usr/local/bin/other", "a shared folder belongs to nobody");
         assert_eq!(id("/opt/google/chrome2/x"), "exe:/opt/google/chrome2/x");
         assert_eq!(id("/Applications/Tool.app/Contents/Frameworks/Helper"), "tool");
         assert_eq!(i.identify("polkitd", Some("/usr/libexec/polkitd"), None, None).key, "system:polkitd");

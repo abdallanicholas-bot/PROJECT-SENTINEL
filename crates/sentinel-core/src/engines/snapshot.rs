@@ -187,7 +187,8 @@ mod tests {
     fn only_switches_can_be_put_back() {
         let run = format!("Registry: current user{SEP}Tool");
         let d = compare(&snap("Startup", &[(&run, &format!("On{SEP}C:\\t.exe"))]), &snap("Startup", &[(&run, &format!("Off{SEP}C:\\t.exe"))]));
-        assert_eq!(d[0].restore, Some(Request::StartupSet { location: "Registry: current user".into(), name: "Tool".into(), command: r"C:\t.exe".into(), enabled: true }));
+        let back = Request::StartupSet { location: "Registry: current user".into(), name: "Tool".into(), command: r"C:\t.exe".into(), enabled: true };
+        assert_eq!(d[0].restore, cfg!(windows).then_some(back), "only where Sentinel can set it");
         let d = compare(&snap("Startup", &[(&run, &format!("On{SEP}C:\\t.exe"))]), &snap("Startup", &[(&run, &format!("Off{SEP}C:\\other.exe"))]));
         assert_eq!(d[0].restore, None, "another command is another program");
         let rule = "Core Networking";

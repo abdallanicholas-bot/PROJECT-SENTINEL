@@ -6,7 +6,7 @@ Please use a private security advisory on GitHub (Security, then Report a vulner
 
 ## Privacy
 
-- Everything is stored in `%LOCALAPPDATA%\ProjectSentinel`. Reports go to `Documents\Sentinel Reports`.
+- Everything is stored in one folder: `%LOCALAPPDATA%\ProjectSentinel` on Windows, `~/.local/share/ProjectSentinel` on Linux and `~/Library/Application Support/ProjectSentinel` on Mac. Reports go to `Sentinel Reports` in your documents.
 - There is no telemetry.
 - Online lookups are off by default. Once allowed, they run only on request. The check for new versions of Sentinel is a separate choice: Sentinel asks once, and checks daily only if you agree.
 
@@ -14,7 +14,7 @@ Please use a private security advisory on GitHub (Security, then Report a vulner
 | --- | --- | --- |
 | Vulnerabilities | `services.nvd.nist.gov` | Product identity and version |
 | Known attacks | `www.cisa.gov` | Nothing about you or your software |
-| Updates, and installing or removing software you confirmed | Windows Package Manager and its sources | What `winget` sends |
+| Updates, and installing or removing software you confirmed | Windows Package Manager and its sources | What `winget` sends. Linux and Mac: nothing, the list on the computer is read |
 | New version of Sentinel | `api.github.com` | Nothing about you or your software |
 | Owner of an address | `rdap.org` and the registry it points to | The IP address |
 
@@ -43,6 +43,7 @@ How a change runs is described in [ARCHITECTURE.md](ARCHITECTURE.md#actions). Th
 - Tasks and services of Windows cannot be switched. Startup entries are switched the way Task Manager does it, and are never deleted.
 - A firewall rule blocks one program, one address or both. Rules that would block everything, a part of Windows, Microsoft Defender or the computer itself are refused. Only rules that Sentinel created can be changed. The firewall itself cannot be turned off.
 - Software is updated only through Windows Package Manager, which checks the hash of the installer. Sentinel does not accept license terms for you and does not skip that check.
+- On Linux and Mac only processes, cleanup and Sentinel's own settings can be changed. All other actions are refused by the core and not shown. Processes of the system, of other accounts and of the desktop session cannot be ended. The process is checked again right before the signal is sent.
 - If the program file of Sentinel was changed while it runs, actions are refused.
 
 **What this cannot prevent.** Sentinel is installed in your user folder and is not signed. A malicious program that already runs as you could replace it and wait for the next request for administrator rights, as with every program installed this way. Windows then shows the publisher as unknown, just as for the real one.
@@ -53,11 +54,11 @@ Sentinel leaves its own parts out of findings about unusual behavior. It recogni
 
 ## Other limits
 
-- Sentinel runs without administrator rights. Windows asks for them for a single change, never at the start.
+- Sentinel runs without administrator rights. Windows asks for them for a single change, never at the start. On Linux and Mac Sentinel never asks for them.
 - It does not start scanned files, and does not act on its own.
 - The diagnostic file holds counts and states only. You see it before it is saved, and Sentinel never sends it.
 - External programs are started directly with separate arguments, never through a command shell.
-- The interface may only open HTTPS pages, listed Windows settings pages and existing local paths.
+- The interface may only open HTTPS pages, listed settings pages of the system and existing local paths.
 - The interface loads no remote content. A content security policy enforces this.
 
 Sentinel is not an antivirus program and does not replace one.

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0 (31 December 2026)
+
+### Added
+
+- **Sentinel for Linux and Mac**, as a .deb package, an AppImage and a disk image for Macs with Apple and Intel processors. It reads performance, processes, connections, software, startup programs, services, drives, protection and crashes from the system itself.
+- On both, you can close programs, clean caches and logs of known programs, compare snapshots and save reports.
+
+### Not on Linux and Mac
+
+- Sentinel does not switch startup programs and services, change the firewall, or update and remove software there. Those controls are not shown.
+- Packages of a Linux distribution are not matched with vulnerabilities, because distributions repair them without changing the version number.
+- There are no PDF reports.
+
+### Changed
+
+- Nothing for Windows, except that texts name the system you use.
+
 ## 1.2.0 (31 December 2026)
 
 Sentinel can now act on what it finds. Every change is previewed, confirmed, checked afterwards and recorded.

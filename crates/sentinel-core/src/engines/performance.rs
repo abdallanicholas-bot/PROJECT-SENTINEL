@@ -296,7 +296,7 @@ impl PerformanceEngine {
             let sev = if commit.is_some() { Severity::High } else { Severity::Medium };
             out.push(attach(
                 Finding::new("perf:memory", Module::Performance, "memory_pressure", "Your system is running low on memory")
-                    .explain(lead + &who, &format!("When memory runs out, {} moves data to disk, which is far slower. Programs may pause, and in the end they can fail.", crate::platform::NAME))
+                    .explain(lead + &who, format!("When memory runs out, {} moves data to disk, which is far slower. Programs may pause, and in the end they can fail.", crate::platform::NAME))
                     .evidence(top_list(&apps, |a| a.mem as f64, |a| format!("{}: {} on average", a.name, bytes(a.mem as f64)), 50e6))
                     .rate(sev, Confidence::High, Basis::Observed, 0.7)
                     .steps(&[

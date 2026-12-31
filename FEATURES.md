@@ -1,6 +1,6 @@
 # Feature support
 
-What version 1.2.0 can do, and how far each part goes. "Partly" always says what is missing.
+What version 1.3.0 can do, and how far each part goes. "Partly" always says what is missing.
 
 | Status | Meaning |
 | --- | --- |
@@ -9,6 +9,8 @@ What version 1.2.0 can do, and how far each part goes. "Partly" always says what
 | Permission | Needs administrator rights, which Windows asks for each time |
 | Hardware | Depends on what the computer reports |
 | No | Not implemented |
+
+The tables describe Windows. The last section says what is different on Linux and Mac.
 
 ## Actions
 
@@ -71,3 +73,25 @@ What version 1.2.0 can do, and how far each part goes. "Partly" always says what
 | Installer, portable version, update notice | Full | |
 | Automatic installation of a new Sentinel version | No | On purpose. Sentinel shows a link |
 | Digital signature | No | Needs a certificate. Windows shows the publisher as unknown |
+
+## Linux and Mac
+
+Everything not named here works as described above.
+
+| Feature | Linux | Mac | Notes |
+| --- | --- | --- | --- |
+| Close or end a process | Full | Full | Only your own programs. The desktop session is refused. "Close" asks the program to end, which not every program answers with a question about unsaved work |
+| Startup entries, services | Partly | Partly | Shown, not switched. macOS does not tell programs about login items that an app registers in its own bundle |
+| Firewall section, scheduled tasks | No | No | System Health still shows whether the firewall is on, if the system tells |
+| Updates | Partly | Partly | Shown from the lists of apt or Homebrew, which Sentinel does not refresh. Not installed |
+| Uninstall software | No | No | |
+| Connections | Partly | Partly | Linux names the program only for your own connections. macOS lists only those of your own programs |
+| Disk load, GPU | Hardware | Partly | macOS has no counter for the share of time a drive is busy. GPU load on Linux needs a driver that reports it |
+| Vulnerabilities | Partly | Partly | Packages of a Linux distribution are not judged: distributions repair them without a new version number |
+| Digital signatures | No | Full | Linux programs have none |
+| Watching changes in personal folders | Full | Full | Off at first on macOS, which asks for permission for each folder |
+| Drive health | Partly | Hardware | Linux gives it to administrators only on many computers |
+| Cleanup | Full | Full | Another catalogue: browsers, chat programs, editors, pip, Yarn, Homebrew, preview pictures. `/tmp` is never touched |
+| Leftover folders of removed programs | No | No | Not every program is registered there, so a guess could be wrong |
+| PDF reports | No | No | HTML can be printed to PDF in a browser |
+| Undo and restoring a snapshot | Partly | Partly | Only Sentinel's own settings and cleaned files |

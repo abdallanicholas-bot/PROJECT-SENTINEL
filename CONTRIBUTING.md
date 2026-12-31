@@ -33,9 +33,19 @@ Then build the portable version in `dist-portable`:
 npm run portable
 ```
 
+### Linux and Mac
+
+You need Node.js 22 or newer and Rust from [rustup.rs](https://rustup.rs). On a Mac, also `xcode-select --install`. On Ubuntu or Debian, also:
+
+```
+sudo apt install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+```
+
+`npm ci` and `npm run tauri dev` work as on Windows. `bash scripts/package-unix.sh` builds the downloads.
+
 ## Publish a version
 
-Change the version in `package.json`, merge it, and push a tag with the same number, such as `v1.0.0`. GitHub then runs the tests, builds the installer on a clean computer, tests the installed program and publishes the release. The steps are in `.github/workflows/installer.yml`.
+Change the version in `package.json`, merge it, and push a tag with the same number, such as `v1.0.0`. GitHub then runs the tests, builds the downloads for each system on clean computers, tests the installed programs and publishes the release. The steps are in `.github/workflows/installer.yml`.
 
 ## Before a commit
 

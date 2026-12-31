@@ -1390,7 +1390,7 @@ impl Engine {
         let (mut observations, summary) = behavior::assess(&judged, procs.len(), &connections, &findings, &events);
         if let own::Verdict::Own { evidence, .. } = &verdict {
             let signed = app.signature.as_ref().is_some_and(|s| s.status == "valid");
-            let note = if signed || cfg!(target_os = "linux") { "" } else { " This build has no digital signature of a known publisher, so the system cannot confirm where it comes from." };
+            let note = if signed { "" } else { " This build has no digital signature of a known publisher, so the system cannot confirm where it comes from." };
             observations.insert(0, behavior::Observation { text: format!("This is Sentinel itself. {}{note}", evidence.join(" ")), level: "ordinary".into(), basis: Basis::Observed });
         }
         let (vulns, coverage) = self.evaluate_app(&app, self.settings().include_uncertain_matches)?;
@@ -1740,7 +1740,7 @@ fn observed_app(key: &str, procs: &[ProcessInfo]) -> Application {
     let exe = p.and_then(|p| p.exe.clone()).or_else(|| key.strip_prefix("exe:").map(Into::into));
     Application {
         key: key.into(),
-        name: p.map_or_else(|| exe.as_deref().and_then(|e| Some(crate::platform::file_name(e))).unwrap_or(key).to_string(), |p| p.app_name.clone()),
+        name: p.map_or_else(|| exe.as_deref().map(crate::platform::file_name).unwrap_or(key).to_string(), |p| p.app_name.clone()),
         publisher: p.and_then(|p| p.publisher.clone()),
         install_location: exe.as_deref().and_then(|e| Path::new(e).parent()).map(|d| d.to_string_lossy().into_owned()),
         source: "observed".into(),

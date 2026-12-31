@@ -794,6 +794,8 @@ mod tests {
         }
     }
 
+    const OTHER_SYSTEM: &str = if cfg!(target_os = "linux") { "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*" } else { "cpe:2.3:o:linux:linux_kernel:-:*:*:*:*:*:*:*" };
+
     fn page() -> Value {
         json!({"totalResults": 5, "vulnerabilities": [
             {"cve": {"id": "CVE-2024-1", "vulnStatus": "Analyzed", "published": "2024-01-01", "lastModified": "2024-02-01",
@@ -803,8 +805,8 @@ mod tests {
               "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:7-zip:7-zip:*:*:*:*:*:*:*:*", "versionStartIncluding": "20.00", "versionEndExcluding": "24.07"}]}]}]}},
             {"cve": {"id": "CVE-2024-2", "vulnStatus": "Analyzed", "descriptions": [{"lang": "en", "value": "Exact"}], "metrics": {}, "references": [],
               "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:7-zip:7-zip:23.01:*:*:*:*:*:*:*"}]}]}]}},
-            {"cve": {"id": "CVE-2024-3", "vulnStatus": "Analyzed", "descriptions": [{"lang": "en", "value": "Linux only"}], "metrics": {}, "references": [],
-              "configurations": [{"operator": "AND", "nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:7-zip:7-zip:*:*:*:*:*:*:*:*", "versionEndExcluding": "99"}]}, {"cpeMatch": [{"vulnerable": false, "criteria": "cpe:2.3:o:linux:linux_kernel:-:*:*:*:*:*:*:*"}]}]}]}},
+            {"cve": {"id": "CVE-2024-3", "vulnStatus": "Analyzed", "descriptions": [{"lang": "en", "value": "Another system only"}], "metrics": {}, "references": [],
+              "configurations": [{"operator": "AND", "nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:7-zip:7-zip:*:*:*:*:*:*:*:*", "versionEndExcluding": "99"}]}, {"cpeMatch": [{"vulnerable": false, "criteria": OTHER_SYSTEM}]}]}]}},
             {"cve": {"id": "CVE-2024-4", "vulnStatus": "Analyzed", "descriptions": [{"lang": "en", "value": "Android"}], "metrics": {}, "references": [],
               "configurations": [{"nodes": [{"cpeMatch": [{"vulnerable": true, "criteria": "cpe:2.3:a:7-zip:7-zip:*:*:*:*:*:android:*:*", "versionEndExcluding": "99"}]}]}]}},
             {"cve": {"id": "CVE-2024-5", "vulnStatus": "Rejected", "descriptions": []}}
