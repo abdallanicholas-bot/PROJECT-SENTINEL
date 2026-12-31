@@ -62,6 +62,16 @@ pub fn entries() -> Vec<StartupEntry> {
     out
 }
 
+pub fn start_type(value: u32, delayed: bool) -> Option<&'static str> {
+    Some(match value {
+        2 if delayed => "delayed",
+        2 => "automatic",
+        3 => "manual",
+        4 => "disabled",
+        _ => return None,
+    })
+}
+
 pub fn services() -> Result<Vec<ServiceInfo>> {
     let mut out = vec![];
     unsafe {
@@ -105,6 +115,7 @@ pub fn services() -> Result<Vec<ServiceInfo>> {
                     }
                     .into(),
                     path: None,
+                    start: None,
                 });
             }
             if !more || count == 0 {
@@ -115,7 +126,10 @@ pub fn services() -> Result<Vec<ServiceInfo>> {
     }
     if let Ok(root) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(r"SYSTEM\CurrentControlSet\Services") {
         for s in &mut out {
-            s.path = root.open_subkey(&s.name).ok().and_then(|k| k.get_value::<String, _>("ImagePath").ok()).and_then(|p| exe_from_command(&p));
+            let Ok(k) = root.open_subkey(&s.name) else { continue };
+            s.path = k.get_value::<String, _>("ImagePath").ok().and_then(|p| exe_from_command(&p));
+            let delayed = k.get_value::<u32, _>("DelayedAutostart").unwrap_or(0) == 1;
+            s.start = k.get_value::<u32, _>("Start").ok().and_then(|v| start_type(v, delayed)).map(Into::into);
         }
     }
     Ok(out)

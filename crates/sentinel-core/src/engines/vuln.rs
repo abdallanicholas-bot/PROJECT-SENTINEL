@@ -178,6 +178,21 @@ impl ProductMatch {
 }
 
 pub fn identify(app: &Application) -> Option<ProductMatch> {
+    // Parts of Sentinel itself are known exactly, so nothing has to be matched by name.
+    let part = |v: &str, p: &str, confidence, reason: &str, url: &str| ProductMatch { vendor: v.into(), product: p.into(), confidence, reason: reason.into(), url: Some(url.into()), also: vec![] };
+    match app.key.as_str() {
+        "own:sqlite" => return Some(part("sqlite", "sqlite", Confidence::High, "This library is built into Sentinel, which states its exact version.", "https://github.com/abdallanicholas-bot/PROJECT-SENTINEL/releases")),
+        "own:webview2" => {
+            return Some(part(
+                "microsoft",
+                "edge_chromium",
+                Confidence::Medium,
+                "WebView2 has the same version numbers as Microsoft Edge, and its problems are published under Edge.",
+                "https://developer.microsoft.com/microsoft-edge/webview2/",
+            ))
+        }
+        _ => {}
+    }
     let name = app.name.to_lowercase();
     let publisher = app.publisher.as_deref().unwrap_or("").to_lowercase();
     for p in PRODUCTS {

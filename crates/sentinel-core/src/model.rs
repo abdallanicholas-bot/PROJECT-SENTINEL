@@ -50,6 +50,9 @@ text_enum!(EventKind {
     CleanupRun = "cleanup_run",
     StorageScan = "storage_scan",
     Collector = "collector",
+    ActionRun = "action_run",
+    RuleTriggered = "rule_triggered",
+    SnapshotTaken = "snapshot_taken",
 });
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -120,6 +123,9 @@ pub struct ProcessInfo {
     pub start_time: u64,
     pub status: String,
     pub services: Vec<String>,
+    /// What this process does for Sentinel, when it was verified to belong to Sentinel.
+    #[serde(default)]
+    pub own: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -210,6 +216,9 @@ pub struct Finding {
     pub first_seen: Millis,
     pub last_seen: Millis,
     pub status: FindingStatus,
+    /// What the user did with an open finding: `acknowledged` or `investigating`.
+    #[serde(default)]
+    pub review: Option<String>,
 }
 
 impl Finding {
@@ -236,6 +245,7 @@ impl Finding {
             first_seen: ts,
             last_seen: ts,
             status: FindingStatus::Open,
+            review: None,
         }
     }
     pub fn explain(mut self, what: impl Into<String>, why: impl Into<String>) -> Self {
@@ -334,6 +344,9 @@ pub struct ServiceInfo {
     pub pid: u32,
     pub state: String,
     pub path: Option<String>,
+    /// `automatic`, `delayed`, `manual` or `disabled`. `None` when Windows does not say.
+    #[serde(default)]
+    pub start: Option<String>,
 }
 
 #[cfg(test)]

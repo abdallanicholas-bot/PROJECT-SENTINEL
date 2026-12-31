@@ -3,7 +3,7 @@
 use crate::{
     collect::{FileDetails, SystemProvider},
     db::*,
-    engines::{behavior, correlate, identity::AppIndex, performance::*, report, risk, selfupdate, updates, version, vuln},
+    engines::{behavior, correlate, identity::AppIndex, own, performance::*, report, risk, selfupdate, updates, version, vuln},
     error::{Error, Result},
     model::*,
     settings::Settings,
@@ -50,6 +50,8 @@ struct Live {
     index: AppIndex,
     updates: Vec<updates::UpdateInfo>,
     have_processes: bool,
+    /// Sentinel's own processes and what each one does.
+    own: HashMap<u32, &'static str>,
 }
 
 #[derive(Default)]
@@ -82,6 +84,7 @@ pub struct Engine {
     provider: Arc<dyn SystemProvider>,
     nvd: Box<dyn vuln::NvdSource>,
     dirs: Option<KnownDirs>,
+    own: own::Own,
     quarantine_dir: PathBuf,
     settings: RwLock<Settings>,
     live: RwLock<Live>,
@@ -132,8 +135,20 @@ type Job = (Interval, fn(&Engine));
 
 impl Engine {
     pub fn new(data_dir: &Path, provider: Arc<dyn SystemProvider>, nvd: Box<dyn vuln::NvdSource>, dirs: Option<KnownDirs>, emit: Emit) -> Result<Arc<Self>> {
+        let mut folders = vec![data_dir.to_path_buf()];
+        // Where reports go, and where the window keeps its browser data.
+        folders.extend(dirs.iter().flat_map(|d| [d.profile.join(r"Documents\Sentinel Reports"), d.local.join("app.projectsentinel.desktop")]));
+        Self::with_identity(data_dir, provider, nvd, dirs, emit, own::Own::running(folders))
+    }
+
+    pub fn with_identity(data_dir: &Path, provider: Arc<dyn SystemProvider>, nvd: Box<dyn vuln::NvdSource>, mut dirs: Option<KnownDirs>, emit: Emit, own: own::Own) -> Result<Arc<Self>> {
         let db = Db::open(&data_dir.join("sentinel.db"))?;
         let settings = db.settings();
+        own::store(&db, &own.load(own::stored(&db)))?;
+        if let Some(d) = &mut dirs {
+            d.protected.push(own.exe.clone());
+            d.protected.extend(own.folders.iter().cloned());
+        }
         let live = Live {
             updates: db.get("updates")?.unwrap_or_default(),
             // Last known inventory: the interface is useful before the first discovery finishes.
@@ -145,6 +160,7 @@ impl Engine {
             provider,
             nvd,
             dirs,
+            own,
             quarantine_dir: data_dir.join("quarantine"),
             settings: RwLock::new(settings),
             live: RwLock::new(live),
@@ -332,14 +348,16 @@ impl Engine {
             }
             (l.processes.clone(), l.have_processes)
         };
-        // Sentinel's own helpers (winget, Edge for PDF) are not interesting to the user.
-        let me = std::process::id();
+        let own_pids = own::processes(&procs, &|p| p.pid == self.own.pid || p.exe.as_deref().is_some_and(|e| self.judge(e).is_own()));
+        mark_own(&mut procs, &own_pids);
+        // Sentinel's own helpers (web view, winget, Edge for PDF) are not interesting to the user.
+        let helper = |p: &ProcessInfo| p.own.as_deref().is_some_and(|o| o != "main") || p.ppid == Some(self.own.pid);
         let mut events = vec![];
         let mut found = vec![];
         if had {
             let (started, stopped) = behavior::diff(&old, &procs);
             let by_pid: HashMap<u32, &ProcessInfo> = old.iter().chain(&procs).map(|p| (p.pid, p)).collect();
-            for p in started.iter().filter(|p| p.ppid != Some(me)) {
+            for p in started.iter().filter(|p| !helper(p)) {
                 let parent = p.ppid.and_then(|x| by_pid.get(&x));
                 let by = parent.map_or(String::new(), |x| format!(" Started by {} (PID {}).", x.name, x.pid));
                 events.push(
@@ -348,9 +366,11 @@ impl Engine {
                         .pid(p.pid)
                         .at(ts),
                 );
-                found.extend(parent.and_then(|x| behavior::unusual_child(p, x)));
+                if p.own.is_none() {
+                    found.extend(parent.and_then(|x| behavior::unusual_child(p, x)));
+                }
             }
-            for p in stopped.iter().filter(|p| p.ppid != Some(me)) {
+            for p in stopped.iter().filter(|p| !helper(p)) {
                 events.push(
                     Event::new(EventKind::ProcessStopped, Severity::Info, format!("{} stopped", p.name), format!("It had been running for {}.", duration(ts / 1000 - p.start_time as i64)))
                         .app(&p.app_key)
@@ -382,6 +402,7 @@ impl Engine {
             let mut l = self.live.write();
             l.processes = procs;
             l.have_processes = true;
+            l.own = own_pids;
         }
         self.save_events(events);
         if self.settings().monitor_behavior {
@@ -398,6 +419,7 @@ impl Engine {
         let Some(mut conns) = self.record("network connections", self.provider.connections()) else { return };
         let ts = now_ms();
         let owners: HashMap<u32, (String, String, String)> = self.live.read().processes.iter().map(|p| (p.pid, (p.name.clone(), p.app_key.clone(), p.app_name.clone()))).collect();
+        let own: HashSet<u32> = self.live.read().own.keys().copied().collect();
         let mut events = vec![];
         let mut changed = vec![];
         {
@@ -431,7 +453,8 @@ impl Engine {
                     c.first_seen = first;
                     c.hostname = host;
                 } else if let (Some((_, k, n)), "internet") = (owner, c.scope.as_str()) {
-                    if talkers.insert(k.clone()) {
+                    // Every request that Sentinel makes was asked for by the user, so it is listed but not announced.
+                    if talkers.insert(k.clone()) && !own.contains(&c.pid) {
                         events.push(
                             Event::new(
                                 EventKind::ConnectionOpened,
@@ -484,6 +507,11 @@ impl Engine {
                     let (added, removed) = behavior::startup_diff(old, &now);
                     for a in added {
                         let app = a.exe.as_deref().and_then(|e| self.live.read().index.find(e).map(|a| (a.key.clone(), a.name.clone())));
+                        if a.exe.as_deref().is_some_and(|e| self.judge(e).is_own()) {
+                            let ev = Event::new(EventKind::StartupAdded, Severity::Info, "Sentinel now starts with Windows", format!("{}: {}. Sentinel recognised its own program.", a.location, a.command));
+                            events.push(tag(ev, app.map(|a| a.0)));
+                            continue;
+                        }
                         let d = a.exe.as_deref().map(|e| self.verify(e));
                         found.push(behavior::startup_finding(&a, app.as_ref().map(|(k, n)| (k.as_str(), n.as_str())), d.as_ref()));
                         let ev = Event::new(EventKind::StartupAdded, Severity::Low, format!("{} was added to startup", a.name), format!("{}: {}", a.location, a.command));
@@ -517,11 +545,10 @@ impl Engine {
             let l = self.live.read();
             (l.processes.clone(), l.connections.clone())
         };
-        let me = std::process::id();
         if let Some(users) = self.record("sensitive file access", self.provider.file_users(&paths)) {
             for (pid, i) in users {
                 let (Some(p), Some((browser, what, _))) = (procs.iter().find(|p| p.pid == pid), files.get(i)) else { continue };
-                if pid == me || behavior::expected_reader(browser, p) {
+                if p.own.is_some() || behavior::expected_reader(browser, p) {
                     continue;
                 }
                 let d = p.exe.as_deref().map(|e| self.verify(e));
@@ -534,7 +561,7 @@ impl Engine {
         }
 
         let online: HashSet<u32> = conns.iter().filter(|c| c.scope == "internet").map(|c| c.pid).collect();
-        for p in procs.iter().filter(|p| p.pid != me) {
+        for p in procs.iter().filter(|p| p.own.is_none()) {
             if let Some(exe) = p.exe.as_deref().filter(|e| behavior::transient_location(e).is_some()) {
                 let d = self.verify(exe);
                 found.extend(behavior::transient_process(p, Some(&d), online.contains(&p.pid)));
@@ -543,6 +570,7 @@ impl Engine {
         self.save_events(events);
         self.open_findings(found);
         self.resolve_where(|f| f.id.starts_with("behavior:") && now_ms() - f.last_seen > BEHAVIOR_EXPIRY_MS);
+        self.sync_findings("own:", self.own_findings(), 0);
     }
 
     fn watch_folders(self: &Arc<Self>) {
@@ -557,7 +585,7 @@ impl Engine {
                 return;
             }
             let mut m = e.folder_activity.lock();
-            for p in &ev.paths {
+            for p in ev.paths.iter().filter(|p| !e.own.is_own_file(p)) {
                 if let Some((n, _)) = names.iter().find(|(_, f)| p.starts_with(f)) {
                     let a = m.entry(n.clone()).or_default();
                     a.0 += 1;
@@ -591,7 +619,7 @@ impl Engine {
             let users = self.provider.file_users(&files).unwrap_or_default();
             let who = {
                 let l = self.live.read();
-                users.iter().find_map(|(pid, _)| l.processes.iter().find(|p| p.pid == *pid)).map(|p| (p.app_key.clone(), p.app_name.clone()))
+                users.iter().find_map(|(pid, _)| l.processes.iter().find(|p| p.pid == *pid && p.own.is_none())).map(|p| (p.app_key.clone(), p.app_name.clone()))
             };
             let by = who.as_ref().map_or_else(|| "Windows did not report which application made the changes.".to_string(), |(_, n)| format!("{n} had at least one of the changed files open."));
             events.push(tag(Event::new(EventKind::FolderActivity, Severity::Info, format!("{count} file changes in {folder}"), by.clone()), who.as_ref().map(|w| w.0.clone())));
@@ -650,7 +678,12 @@ impl Engine {
     }
 
     pub fn tick_analysis(&self) {
-        let f = self.perf.lock().findings(now_ms(), &self.settings().thresholds);
+        let mut f = self.perf.lock().findings(now_ms(), &self.settings().thresholds);
+        // A storage scan that the user started is the reason why Sentinel is busy.
+        if self.scan.lock().running {
+            let key = self.own_key();
+            f.retain(|f| f.kind != "unusual_activity" || f.app_key != key);
+        }
         // A minute of grace stops findings from flickering around a threshold.
         self.sync_findings("perf:", f, 60_000);
     }
@@ -700,6 +733,85 @@ impl Engine {
         (self.emit)("inventory", Value::Null);
     }
 
+    // ------------------------------------------------------------------ Sentinel itself
+
+    /// Decides whether a program file is Sentinel. Several facts have to agree; a name is not enough.
+    fn judge(&self, exe: &str) -> own::Verdict {
+        let mut d = self.file_details(exe);
+        if d.product.as_deref() == Some(own::PRODUCT) {
+            d.signature = self.verify(exe).signature;
+        }
+        let installed = self.live.read().index.by_key(own::INSTALL_KEY).cloned();
+        self.own.judge(exe, installed.as_ref(), &d)
+    }
+
+    fn own_key(&self) -> Option<String> {
+        self.live.read().processes.iter().find(|p| p.pid == self.own.pid).map(|p| p.app_key.clone())
+    }
+
+    fn own_parts(&self) -> Vec<Application> {
+        let l = self.live.read();
+        own::dependencies(l.index.apps().iter().find(|a| a.name.to_lowercase().contains("webview2 runtime")))
+    }
+
+    fn own_findings(&self) -> Vec<Finding> {
+        let mut v: Vec<Finding> = self.own.integrity().into_iter().collect();
+        let installed = self.live.read().index.by_key(own::INSTALL_KEY).cloned();
+        for exe in installed.iter().flat_map(|a| &a.executables).filter(|e| !own::same_path(Path::new(e), &self.own.exe)) {
+            if let own::Verdict::Changed { reason } = self.judge(exe) {
+                v.push(
+                    Finding::new(format!("own:changed:{}", exe.to_lowercase()), Module::Behavior, "own_integrity", "The installed copy of Sentinel has changed")
+                        .explain(reason, "Only an update should change this file, and an update has a new version number.")
+                        .evidence(vec![format!("File: {exe}")])
+                        .rate(Severity::High, Confidence::Medium, Basis::Observed, 0.8)
+                        .steps(&["Install Sentinel again from its page on GitHub.", "Scan the file with Windows Security."])
+                        .app(own::INSTALL_KEY, own::PRODUCT),
+                );
+            }
+        }
+        v
+    }
+
+    /// Everything that Sentinel recognises as its own, with the reasons, and what it uses right now.
+    pub fn own_components(&self) -> Value {
+        let l = self.live.read();
+        let mine: Vec<ProcessInfo> = l.processes.iter().filter(|p| p.own.is_some()).cloned().collect();
+        let installed = l.index.by_key(own::INSTALL_KEY).cloned();
+        drop(l);
+        let mut parts: Vec<own::Component> = vec![];
+        let mut exes: Vec<String> = vec![self.own.exe.to_string_lossy().into_owned()];
+        exes.extend(installed.iter().flat_map(|a| a.executables.clone()));
+        exes.extend(mine.iter().filter(|p| p.own.as_deref() == Some("main")).filter_map(|p| p.exe.clone()));
+        let mut seen = HashSet::new();
+        for e in exes.into_iter().filter(|e| seen.insert(e.to_lowercase())) {
+            let (role, detail, evidence, confidence) = match self.judge(&e) {
+                own::Verdict::Own { evidence, confidence } => ("program", String::new(), evidence, Some(confidence)),
+                own::Verdict::Changed { reason } => ("changed", reason, vec![], None),
+                own::Verdict::Unverified { reason } => ("unverified", reason, vec![], None),
+                own::Verdict::Other => ("unverified", "Nothing confirms that this file is Sentinel.".into(), vec![], None),
+            };
+            let running = same(&e, &self.own.exe);
+            let version = if running { Some(self.own.version.clone()) } else { self.file_details(&e).version };
+            let detail = if running && detail.is_empty() { "The program that is running now.".into() } else { detail };
+            parts.push(own::Component { name: own::PRODUCT.into(), role: role.into(), path: Some(e), version, detail, evidence, confidence });
+        }
+        for f in &self.own.folders {
+            if f.exists() {
+                parts.push(own::Component { name: "Data folder".into(), role: "folder".into(), path: Some(f.to_string_lossy().into_owned()), version: None, detail: "Created by Sentinel. Cleanup never touches it.".into(), evidence: vec![], confidence: None });
+            }
+        }
+        for a in self.own_parts() {
+            parts.push(own::Component { name: a.name, role: "dependency".into(), path: a.install_location, version: a.version, detail: "Checked together with your software when you download vulnerability records.".into(), evidence: vec![], confidence: None });
+        }
+        json!({
+            "components": parts,
+            "processes": mine,
+            "cpu": mine.iter().map(|p| p.cpu).sum::<f32>(),
+            "mem": mine.iter().map(|p| p.mem).sum::<u64>(),
+            "integrity": if self.own.hash.is_none() { "unknown" } else if self.own.integrity().is_some() { "changed" } else { "unchanged" },
+        })
+    }
+
     // ------------------------------------------------------------------ findings
 
     fn context(&self, f: &Finding) -> risk::Context {
@@ -712,7 +824,7 @@ impl Engine {
             known_exploited: f.kind == "vulnerability" && f.evidence.iter().any(|e| e.contains("known to be exploited")),
             running_now: !mine.is_empty(),
             internet_connected: l.connections.iter().any(|c| pids.contains(&c.pid) && c.scope == "internet"),
-            unsigned: mine.iter().filter_map(|p| p.exe.as_ref()).any(|e| behavior::is_unsigned(verified.get(e))),
+            unsigned: mine.iter().filter(|p| p.own.is_none()).filter_map(|p| p.exe.as_ref()).any(|e| behavior::is_unsigned(verified.get(e))),
         }
     }
 
@@ -833,7 +945,8 @@ impl Engine {
             (l.index.apps().to_vec(), l.updates.clone())
         };
         let (mut v, mut u, mut sup) = (vec![], vec![], vec![]);
-        for a in &apps {
+        let parts = self.own_parts();
+        for a in apps.iter().chain(&parts) {
             let up = pending_update(&ups, a);
             u.extend(up.map(|x| updates::finding(a, x)));
             // Evaluated against the installed version, so an update clears the finding by itself.
@@ -894,7 +1007,8 @@ impl Engine {
 
     pub fn vulnerabilities(&self) -> Result<Value> {
         let s = self.settings();
-        let apps = self.live.read().index.apps().to_vec();
+        let mut apps = self.live.read().index.apps().to_vec();
+        apps.extend(self.own_parts());
         let mut all = vec![];
         for a in &apps {
             all.extend(vuln::evaluate(&self.db, a, s.include_uncertain_matches)?.0);
@@ -992,6 +1106,7 @@ impl Engine {
             .index
             .apps()
             .iter()
+            .chain(&self.own_parts())
             .filter(|a| only.is_none_or(|k| k == a.key))
             .filter(|a| vuln::identify(a).is_some() || (guesses && vuln::guess(a).is_some()))
             .filter(|a| version::is_known(a.version.as_deref()))
@@ -1168,13 +1283,24 @@ impl Engine {
         let events = self.db.events(&EventQuery { app_key: Some(key.into()), limit: Some(300), ..Default::default() })?;
         let connections = self.db.connection_history(Some(key), 200)?;
         let findings: Vec<Finding> = self.db.findings(None)?.into_iter().filter(|f| f.app_key.as_deref() == Some(key)).collect();
-        let (observations, summary) = behavior::assess(&app, procs.len(), &connections, &findings, &events);
+        let mut verdict = own::Verdict::Other;
+        if let Some(e) = app.executables.iter().find(|e| Path::new(e).is_file()) {
+            verdict = self.judge(e);
+        }
+        // For Sentinel itself a missing signature is a known fact about the build and not a reason for suspicion.
+        let judged = if verdict.is_own() { Application { signature: None, ..app.clone() } } else { app.clone() };
+        let (mut observations, summary) = behavior::assess(&judged, procs.len(), &connections, &findings, &events);
+        if let own::Verdict::Own { evidence, .. } = &verdict {
+            let signed = app.signature.as_ref().is_some_and(|s| s.status == "valid");
+            let note = if signed { "" } else { " This build has no digital signature, so Windows cannot confirm its publisher." };
+            observations.insert(0, behavior::Observation { text: format!("This is Sentinel itself. {}{note}", evidence.join(" ")), level: "ordinary".into(), basis: Basis::Observed });
+        }
         let (vulns, coverage) = vuln::evaluate(&self.db, &app, self.settings().include_uncertain_matches)?;
         let (vendor_url, support_note) = (vuln::identify(&app).and_then(|p| p.url), vuln::unsupported(&app));
         Ok(json!({
             "app": app, "file": file, "processes": procs, "startup": startup, "events": events, "connections": connections, "findings": findings,
             "observations": observations, "summary": summary, "update": update, "vulnerabilities": vulns, "coverage": coverage,
-            "vendorUrl": vendor_url, "supportNote": support_note,
+            "vendorUrl": vendor_url, "supportNote": support_note, "own": verdict,
             "visibility": "Sentinel runs without administrator rights. It sees processes, connections, startup entries and open browser files, but not every file or registry access."
         }))
     }
@@ -1282,7 +1408,10 @@ impl Engine {
             let data: Vec<PathBuf> = e.dirs.as_ref().map(|d| vec![d.local.clone(), d.roaming.clone()]).unwrap_or_default();
             let age = e.settings().log_min_age_days;
             let r = catch_unwind(AssertUnwindSafe(|| scan::scan(&path, &apps, &data, age, find_duplicates, &progress)));
-            let done = r.ok().filter(|r| !r.cancelled);
+            let mut done = r.ok().filter(|r| !r.cancelled);
+            if let Some(r) = &mut done {
+                r.leftovers.retain(|l| !e.own.is_own_file(Path::new(&l.path)));
+            }
             if let Some(r) = &done {
                 e.record("history storage", e.db.add_dirs(r.finished, &r.root, &scan::history_dirs(&r.tree)));
                 e.save_events(vec![Event::new(
@@ -1446,6 +1575,31 @@ impl Engine {
         let p = dir.join(format!("Sentinel investigation {}.json", chrono::Local::now().format("%Y-%m-%d %H-%M-%S")));
         std::fs::write(&p, serde_json::to_string_pretty(&i)?)?;
         Ok(p)
+    }
+}
+
+fn same(a: &str, b: &Path) -> bool {
+    own::same_path(Path::new(a), b)
+}
+
+/// Marks Sentinel's processes. Helpers count towards the copy of Sentinel that started them.
+fn mark_own(procs: &mut [ProcessInfo], own: &HashMap<u32, &'static str>) {
+    let parents: HashMap<u32, Option<u32>> = procs.iter().map(|p| (p.pid, p.ppid)).collect();
+    let main: HashMap<u32, (String, String, Option<String>)> =
+        procs.iter().filter(|p| own.get(&p.pid) == Some(&"main")).map(|p| (p.pid, (p.app_key.clone(), p.app_name.clone(), p.publisher.clone()))).collect();
+    for p in procs {
+        let Some(role) = own.get(&p.pid) else { continue };
+        p.own = Some(role.to_string());
+        let mut cur = Some(p.pid);
+        for _ in 0..20 {
+            match cur.and_then(|c| main.get(&c)) {
+                Some(m) => {
+                    (p.app_key, p.app_name, p.publisher) = m.clone();
+                    break;
+                }
+                None => cur = cur.and_then(|c| parents.get(&c).copied().flatten()),
+            }
+        }
     }
 }
 

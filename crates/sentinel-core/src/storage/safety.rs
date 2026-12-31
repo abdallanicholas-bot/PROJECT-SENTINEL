@@ -69,6 +69,8 @@ pub struct KnownDirs {
     pub local: PathBuf,
     pub roaming: PathBuf,
     pub temp: PathBuf,
+    /// Files and folders that cleanup must never touch, such as those of Sentinel itself.
+    pub protected: Vec<PathBuf>,
 }
 
 impl KnownDirs {
@@ -76,7 +78,7 @@ impl KnownDirs {
         use crate::collect::win::env_dir;
         let local = env_dir("LOCALAPPDATA")?;
         // The standard location, not %TEMP%: a redirected TEMP could point anywhere.
-        Some(Self { profile: env_dir("USERPROFILE")?, roaming: env_dir("APPDATA")?, temp: local.join("Temp"), local })
+        Some(Self { profile: env_dir("USERPROFILE")?, roaming: env_dir("APPDATA")?, temp: local.join("Temp"), local, protected: vec![] })
     }
 }
 
@@ -188,6 +190,9 @@ pub fn check_file(path: &Path, root: &Path, dirs: &KnownDirs, cache_owned: bool)
     if !is_inside(path, root) {
         return refuse(path, "it is outside the approved folder");
     }
+    if dirs.protected.iter().any(|p| is_inside(path, p) || path.as_os_str().eq_ignore_ascii_case(p)) {
+        return refuse(path, "it belongs to Sentinel");
+    }
     // Folder names only: a file that happens to be called "save" is judged by its extension.
     if let Some(n) = path.parent().and_then(|p| protected_name(p, root)) {
         return refuse(path, &format!("it is in a protected folder named \"{n}\""));
@@ -226,7 +231,7 @@ pub mod tests {
         let t = tempfile::tempdir().unwrap();
         // The long form of the path, since the temporary directory may use 8.3 names.
         let base = plain(fs::canonicalize(t.path()).unwrap()).join("home");
-        let d = KnownDirs { local: base.join(r"AppData\Local"), roaming: base.join(r"AppData\Roaming"), temp: base.join(r"AppData\Local\Temp"), profile: base };
+        let d = KnownDirs { local: base.join(r"AppData\Local"), roaming: base.join(r"AppData\Roaming"), temp: base.join(r"AppData\Local\Temp"), profile: base, protected: vec![] };
         for p in [&d.temp, &d.roaming, &d.profile.join("Documents"), &d.local.join(r"App\Cache")] {
             fs::create_dir_all(p).unwrap();
         }

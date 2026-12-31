@@ -56,7 +56,7 @@ fn lab() -> Lab {
     let tmp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(tmp.path()).unwrap();
     let base = PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\")).join("home");
-    let dirs = KnownDirs { local: base.join(r"AppData\Local"), roaming: base.join(r"AppData\Roaming"), temp: base.join(r"AppData\Local\Temp"), profile: base.clone() };
+    let dirs = KnownDirs { local: base.join(r"AppData\Local"), roaming: base.join(r"AppData\Roaming"), temp: base.join(r"AppData\Local\Temp"), profile: base.clone(), protected: vec![] };
     for p in [&dirs.temp, &dirs.roaming, &base.join("Documents")] {
         fs::create_dir_all(p).unwrap();
     }
@@ -274,7 +274,7 @@ fn vulnerabilities_need_consent_and_disappear_after_the_update() {
     assert!(matches!(l.engine.address_owner("93.184.216.34"), Err(Error::Invalid(_))));
     online(&l.engine);
     let r = l.engine.update_vulnerabilities(None).unwrap();
-    assert!(!r.running && r.done == 1 && r.errors.is_empty());
+    assert!(!r.running && r.done == 2 && r.errors.is_empty(), "7-Zip, and the database library inside Sentinel");
     let s = &l.engine.software().unwrap()[0];
     assert_eq!((s.high, s.unverified, s.support, s.coverage.checked), (1, 0, "unknown", true));
     let v = l.engine.vulnerabilities().unwrap();

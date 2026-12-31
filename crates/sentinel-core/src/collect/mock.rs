@@ -16,6 +16,8 @@ pub struct MockState {
     pub file_users: Vec<(u32, usize)>,
     pub config: Vec<(String, String)>,
     pub signature: Option<Signature>,
+    /// Version resources by lower-case path.
+    pub details: std::collections::HashMap<String, FileDetails>,
     /// Names of sources that should fail, e.g. `sample` or `connections`.
     pub failing: Vec<&'static str>,
 }
@@ -59,10 +61,12 @@ impl SystemProvider for MockProvider {
         self.read("applications", |s| s.apps.clone())
     }
     fn file_details(&self, path: &Path) -> FileDetails {
-        FileDetails { path: path.to_string_lossy().into_owned(), ..Default::default() }
+        let p = path.to_string_lossy().into_owned();
+        FileDetails { path: p.clone(), ..self.0.lock().details.get(&p.to_lowercase()).cloned().unwrap_or_default() }
     }
     fn verify_file(&self, path: &Path) -> FileDetails {
-        FileDetails { signature: self.0.lock().signature.clone(), ..self.file_details(path) }
+        let d = self.file_details(path);
+        FileDetails { signature: self.0.lock().signature.clone(), ..d }
     }
     fn file_users(&self, _: &[PathBuf]) -> Result<Vec<(u32, usize)>> {
         self.read("file_users", |s| s.file_users.clone())

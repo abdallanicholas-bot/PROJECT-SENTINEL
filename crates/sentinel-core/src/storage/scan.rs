@@ -278,7 +278,6 @@ pub fn leftovers(data_dirs: &[PathBuf], apps: &[Application], now: Millis) -> Ve
         "adobe",
         "apple",
         "mozilla",
-        "projectsentinel",
     ];
     let mut out = vec![];
     for d in data_dirs {
