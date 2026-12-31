@@ -57,6 +57,7 @@ jobs:
       - name: Install Sentinel and test the installed program
         shell: powershell
         run: |
+          trap { Write-Host "::error::$_"; exit 1 }
           $env:Path = "$env:ProgramFiles\nodejs;$env:Path"
           $folder = "$env:RUNNER_TEMP\Installed Sentinel"
           # Updating means installing over the published version, so that one goes first.
@@ -76,6 +77,7 @@ jobs:
           Set-ItemProperty $policy -Name 'project-sentinel.exe' -Value '--remote-debugging-port=9322'
           $env:SENTINEL_EXE = "$folder\project-sentinel.exe"
           npm.cmd run test:app -- "--reporter=list,github"
+          if ($LASTEXITCODE) { Write-Host "::error::The tests of the installed program ended with $LASTEXITCODE." }
           exit $LASTEXITCODE
       - name: Build the portable version
         shell: powershell
@@ -114,9 +116,6 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb dbus-x11 imagemagick tesseract-ocr
-      - name: Install the tool that reads screenshots
-        if: runner.os == 'macOS'
-        run: brew install --quiet tesseract imagemagick
       - run: npm ci
       - run: npm run build
       - run: npm test
