@@ -1,0 +1,9 @@
+node_modules/
+target/
+dist/
+dist-portable/
+src-tauri/gen/
+test-results/
+playwright-report/
+*.log
+.env*

@@ -1,0 +1,11 @@
+//! Engines that turn collected data into findings. All of them are pure or own only their
+//! in-memory state, so they can be tested without Windows.
+pub mod behavior;
+pub mod correlate;
+pub mod identity;
+pub mod performance;
+pub mod report;
+pub mod risk;
+pub mod updates;
+pub mod version;
+pub mod vuln;
